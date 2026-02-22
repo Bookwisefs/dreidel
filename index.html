@@ -1332,8 +1332,9 @@ async function resolveGuessSpin(room, trigger) {
     gsUpdate.inPlayoff    = true;
     gsUpdate.playoffNames = correct;
     gsUpdate.tieMsg       = `⚔️ ${correct.join(' & ')} both guessed right — playoff for $${currentPot}!`;
-    gsUpdate.statusMsg    = `Playoff! ${correct.join(' & ')} spin again — no extra charge!`;
+    gsUpdate.statusMsg    = `Playoff! ${correct.join(' & ')} — pick a letter to spin for the $${currentPot} pot!`;
     gsUpdate.showNext     = false;
+    gsUpdate.showResults  = false; // unlock guess buttons so playoff players can pick
     gsUpdate.lastResults  = buildGuessResultsHTML(players, active, guesses, landed, correct, null, s.stake, currentPot, trigger.isPlayoff);
   }
 
