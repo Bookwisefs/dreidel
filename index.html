@@ -289,6 +289,47 @@
 
   .info-note { font-size:0.82rem; color:var(--silver); font-style:italic; text-align:center; }
   .host-only-note { font-size:0.82rem; color:var(--silver); font-style:italic; text-align:center; display:none; }
+
+  /* Spin result card */
+  .spin-result-card {
+    background:rgba(255,255,255,0.04); border:1px solid rgba(201,168,76,0.3);
+    border-radius:14px; padding:16px 18px; display:flex; flex-direction:column; gap:12px;
+  }
+  .spin-result-title {
+    font-family:'Frank Ruhl Libre',serif; font-size:0.82rem; color:var(--gold);
+    letter-spacing:0.1em; text-transform:uppercase; margin-bottom:2px;
+  }
+  /* Guess mode: big single dreidel result */
+  .landed-display {
+    display:flex; align-items:center; justify-content:center; gap:14px;
+    background:rgba(201,168,76,0.08); border:1px solid rgba(201,168,76,0.25);
+    border-radius:10px; padding:12px 16px;
+  }
+  .landed-heb  { font-size:3rem; line-height:1; }
+  .landed-info { text-align:left; }
+  .landed-name { font-family:'Frank Ruhl Libre',serif; font-size:1.4rem; color:var(--gold-light); font-weight:700; }
+  .landed-sub  { font-size:0.8rem; color:var(--silver); }
+  /* Player rows */
+  .spin-player-row {
+    display:flex; align-items:center; gap:10px; padding:7px 10px;
+    border-radius:8px; background:rgba(255,255,255,0.03);
+    border:1px solid rgba(255,255,255,0.06);
+  }
+  .spin-player-row.row-win  { background:rgba(201,168,76,0.1);  border-color:rgba(201,168,76,0.4); }
+  .spin-player-row.row-lose { background:rgba(192,57,43,0.07);  border-color:rgba(192,57,43,0.25); }
+  .spin-player-row.row-playoff { background:rgba(46,109,180,0.1); border-color:rgba(46,109,180,0.4); }
+  .spin-player-row.row-dim  { opacity:0.4; }
+  .spr-heb  { font-size:1.6rem; min-width:32px; text-align:center; }
+  .spr-name { flex:1; font-family:'Frank Ruhl Libre',serif; font-size:1rem; }
+  .spr-letter { font-size:0.85rem; color:var(--silver); min-width:52px; }
+  .spr-letter.gimmel { color:#FFD700; font-weight:600; }
+  .spr-letter.hey    { color:#90EE90; }
+  .spr-letter.shin   { color:var(--red); }
+  .spr-badge { font-size:0.75rem; padding:3px 9px; border-radius:10px; font-family:'Frank Ruhl Libre',serif; white-space:nowrap; }
+  .spr-badge.win     { background:rgba(201,168,76,0.2); color:var(--gold); border:1px solid rgba(201,168,76,0.5); }
+  .spr-badge.correct { background:rgba(46,109,180,0.2); color:#90C8FF; border:1px solid rgba(46,109,180,0.5); }
+  .spr-badge.wrong   { background:rgba(192,57,43,0.15); color:#FFB3B3; border:1px solid rgba(192,57,43,0.3); }
+  .spr-badge.neutral { background:rgba(255,255,255,0.06); color:var(--silver); border:1px solid rgba(255,255,255,0.1); }
 </style>
 </head>
 <body>
@@ -1048,27 +1089,33 @@ async function resolveClassicSpin(room, trigger) {
 }
 
 function buildClassicResultsHTML(active, results, spinWinner, isRoundEnd, roundPot, stake, roundWinner, allPlayers) {
-  let html = isRoundEnd
-    ? `<h4>🏆 Round over! ${roundWinner} collects $${roundPot}</h4>`
-    : `<h4>📋 Spin result &nbsp;·&nbsp; <span style="color:var(--gold)">$${roundPot} pot</span></h4>`;
+  const title = isRoundEnd
+    ? `🏆 Round Over — ${roundWinner} takes the $${roundPot} pot!`
+    : `Spin Result · <span style="color:var(--gold-light)">$${roundPot} pot this round</span>`;
+  let html = `<div class="spin-result-card">
+    <div class="spin-result-title">${title}</div>`;
   active.forEach(name => {
-    const r     = results[name];
-    const isSpinWin = name === spinWinner;
-    let badge = '';
+    const r = results[name];
+    const isWinner = name === spinWinner;
+    const isRoundWinner = name === roundWinner;
+    let rowCls = '', badge = '';
     if (isRoundEnd) {
-      badge = name === roundWinner
-        ? `<span class="result-badge badge-win">🏆 +$${(allPlayers.length - 1) * stake}</span>`
-        : `<span class="result-badge badge-wrong">-$${stake}</span>`;
-    } else if (isSpinWin) {
-      badge = `<span class="result-badge badge-correct">✅ +1 win</span>`;
+      rowCls = isRoundWinner ? 'row-win' : 'row-lose';
+      badge  = isRoundWinner
+        ? `<span class="spr-badge win">🏆 +$${(allPlayers.length-1)*stake}</span>`
+        : `<span class="spr-badge wrong">-$${stake}</span>`;
+    } else if (isWinner) {
+      rowCls = 'row-win';
+      badge  = `<span class="spr-badge win">✅ +1 spin win</span>`;
     }
-    html += `<div class="result-row">
-      <span class="result-heb">${r.heb}</span>
-      <span class="result-name">${name}</span>
-      <span class="result-letter ${r.cls}">${r.name}</span>
+    html += `<div class="spin-player-row ${rowCls}">
+      <span class="spr-heb">${r.heb}</span>
+      <span class="spr-name">${name}</span>
+      <span class="spr-letter ${r.cls}">${r.name}</span>
       ${badge}
     </div>`;
   });
+  html += `</div>`;
   return html;
 }
 
@@ -1350,38 +1397,64 @@ async function resolveGuessSpin(room, trigger) {
 }
 
 function buildGuessResultsHTML(allPlayers, active, guesses, landed, correct, winName, stake, pot, isPlayoff) {
-  const netStr = winName
-    ? `<h4>📋 ${landed.heb} ${landed.name} — ${winName} wins $${pot}!</h4>`
-    : `<h4>📋 ${landed.heb} ${landed.name} — Pot now $${pot}</h4>`;
-  let html = netStr;
-  // Show ALL players so everyone sees their running position
+  // Big central dreidel result
+  const headline = winName
+    ? `${winName} wins the $${pot} pot!`
+    : correct.length > 1
+      ? `Playoff! ${correct.join(' & ')} both guessed right`
+      : `Nobody guessed ${landed.name} — pot grows to $${pot}`;
+
+  let html = `<div class="spin-result-card">
+    <div class="spin-result-title">${isPlayoff ? '⚔️ Playoff Spin' : '🎲 Dreidel Spun'}</div>
+    <div class="landed-display">
+      <span class="landed-heb ${landed.cls}">${landed.heb}</span>
+      <div class="landed-info">
+        <div class="landed-name">${landed.name}</div>
+        <div class="landed-sub">${headline}</div>
+      </div>
+    </div>`;
+
+  // Player rows
   allPlayers.forEach(p => {
-    const name = p.name;
-    const wasActive  = active.includes(name);
-    const idx        = guesses[escKey(name)];
-    const g          = idx !== undefined ? DREIDEL[idx] : null;
-    const isCorrect  = correct.includes(name);
-    const isWinner   = name === winName;
-    let badge = '';
+    const name      = p.name;
+    const inActive  = active.includes(name);
+    const idx       = guesses[escKey(name)];
+    const g         = idx !== undefined ? DREIDEL[idx] : null;
+    const isCorrect = correct.includes(name);
+    const isWinner  = name === winName;
+    const paid      = !isPlayoff; // everyone paid this spin if not playoff
+
+    let rowCls = '', badge = '';
     if (isWinner) {
-      const net = pot - (isPlayoff ? 0 : stake); // playoff winner didn't pay this spin
-      badge = `<span class="result-badge badge-win">🏆 +$${pot} (net ${net >= 0 ? '+' : ''}$${net})</span>`;
+      rowCls = 'row-win';
+      const netGain = pot - (paid ? stake : 0);
+      badge = `<span class="spr-badge win">🏆 +$${pot} (net +$${netGain})</span>`;
     } else if (isCorrect) {
-      badge = `<span class="result-badge badge-correct">✅ Playoff!</span>`;
-    } else if (wasActive && !isPlayoff) {
-      badge = `<span class="result-badge badge-wrong">-$${stake}</span>`;
-    } else if (!wasActive && !isPlayoff) {
-      badge = `<span class="result-badge badge-wrong">-$${stake}</span>`;
-    } else if (isPlayoff && !isCorrect && wasActive) {
-      badge = `<span style="font-size:0.78rem;color:var(--silver);">no win</span>`;
+      rowCls = 'row-playoff';
+      badge  = `<span class="spr-badge correct">⚔️ Playoff!</span>`;
+    } else if (inActive && paid) {
+      rowCls = 'row-lose';
+      badge  = `<span class="spr-badge wrong">-$${stake}</span>`;
+    } else if (!inActive && isPlayoff) {
+      rowCls = 'row-dim';
+      badge  = `<span class="spr-badge neutral">watching</span>`;
+    } else if (paid) {
+      rowCls = 'row-lose';
+      badge  = `<span class="spr-badge wrong">-$${stake}</span>`;
     }
-    const dimStyle = (!wasActive && isPlayoff) ? 'opacity:0.45;' : '';
-    html += `<div class="result-row" style="${dimStyle}">
-      <span class="result-heb">${wasActive ? (g ? g.heb : '?') : '–'}</span>
-      <span class="result-name">${name}${wasActive ? ` guessed <em>${g ? g.name : '?'}</em>` : ' (watching)'}</span>
+
+    const guessHeb  = g ? g.heb  : '?';
+    const guessName = g ? g.name : '?';
+    const hit       = g && g.name === landed.name;
+
+    html += `<div class="spin-player-row ${rowCls}">
+      <span class="spr-heb">${inActive ? guessHeb : '–'}</span>
+      <span class="spr-name">${name}</span>
+      <span class="spr-letter ${g ? g.cls : ''}">guessed: ${inActive ? guessName : '–'}</span>
       ${badge}
     </div>`;
   });
+  html += `</div>`;
   return html;
 }
 
