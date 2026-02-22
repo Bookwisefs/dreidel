@@ -98,6 +98,17 @@
   }
   .btn-secondary:hover { border-color:var(--silver); color:var(--cream); }
 
+  .btn-double {
+    background:linear-gradient(135deg,rgba(192,57,43,0.2),rgba(192,57,43,0.05));
+    color:#FFB3B3; border:1px solid rgba(192,57,43,0.5);
+    padding:11px 24px; border-radius:10px; font-family:'Frank Ruhl Libre',serif;
+    font-size:1rem; font-weight:700; letter-spacing:0.05em; cursor:pointer;
+    transition:all 0.2s; width:100%;
+  }
+  .btn-double:hover:not(:disabled) { background:linear-gradient(135deg,rgba(192,57,43,0.35),rgba(192,57,43,0.15)); border-color:var(--red); color:#fff; transform:translateY(-1px); }
+  .btn-double:disabled { opacity:0.35; cursor:not-allowed; }
+  .btn-double.active { background:linear-gradient(135deg,rgba(192,57,43,0.4),rgba(192,57,43,0.2)); border-color:var(--red); color:#fff; box-shadow:0 0 16px rgba(192,57,43,0.4); }
+
   .btn-add {
     background:rgba(201,168,76,0.15); color:var(--gold); border:1px solid rgba(201,168,76,0.4);
     padding:9px 16px; border-radius:8px; font-family:'Frank Ruhl Libre',serif;
@@ -408,7 +419,10 @@
       <div class="panel">
         <h3>💰 Stake Per Spin</h3>
         <label>Coins each player puts in per spin</label>
-        <input type="number" id="stake-amount" value="5" min="1" oninput="pushSettings()">
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input type="number" id="stake-amount" value="5" min="1" oninput="pushSettings()" style="flex:1;">
+          <button class="btn-double" style="width:auto;padding:9px 16px;font-size:0.85rem;" onclick="doubleStake()">🎲 Double or Nothing</button>
+        </div>
       </div>
 
       <div class="panel">
@@ -509,6 +523,7 @@
         <div id="guess-session-rows"></div>
       </div>
     </div>
+    <button class="btn-double" id="guess-double-btn" onclick="doubleStake()" disabled>🎲 Double or Nothing — stake ×2</button>
     <button class="btn-spin" id="guess-spin-btn" onclick="hostTriggerGuessSpin()" disabled>🌀 SPIN!</button>
     <button class="btn-spin" id="guess-playoff-btn" onclick="hostTriggerPlayoffSpin()" style="display:none;" disabled>⚔️ PLAYOFF SPIN!</button>
     <button class="btn-next" id="guess-next-btn" onclick="hostNextGuessSpin()" style="display:none;" disabled>Next Spin →</button>
@@ -833,6 +848,16 @@ window.hostStartGame = async function() {
     showNext:    false,
     winner:      null
   };
+
+  // For guess mode: charge everyone for spin 1 immediately so pot shows before first spin
+  if (s.variant === 'guess') {
+    const initialPot = rosterArr(cleanRoster).length * s.stake;
+    gs.guessPot  = initialPot;
+    gs.statusMsg = `Pot is $${initialPot} — pick your letter!`;
+    rosterArr(cleanRoster).forEach(p => {
+      cleanRoster[escKey(p.name)].sessionNet = (p.sessionNet || 0) - s.stake;
+    });
+  }
 
   await update(roomRef, {
     phase:   s.variant,
@@ -1187,6 +1212,9 @@ function renderGuessFromState(room) {
 
   // Buttons
   const allGuessed = activeNames.every(n => (gs.guesses||{})[escKey(n)] !== undefined);
+  const canGuessDouble = amHost && !gs.inPlayoff && !gs.showNext;
+  $('guess-double-btn').style.display  = canGuessDouble ? 'block' : 'none';
+  $('guess-double-btn').disabled       = false;
   $('guess-spin-btn').style.display    = (!gs.inPlayoff && !gs.showNext) ? 'block' : 'none';
   $('guess-spin-btn').disabled         = !amHost || !allGuessed;
   $('guess-playoff-btn').style.display = (gs.inPlayoff && !gs.showNext) ? 'block' : 'none';
@@ -1338,17 +1366,9 @@ async function resolveGuessSpin(room, trigger) {
     guesses:     {}
   };
 
-  // ── Normal spin (not playoff): everyone pays stake into pot ──
-  // For playoff: pot already has the money, no new charges
+  // Pot is already charged (happened in hostNextGuessSpin before guessing)
+  // Playoff: pot unchanged, no new charges
   let currentPot = gs.guessPot || 0;
-  if (!trigger.isPlayoff) {
-    const allPlayers = players; // everyone pays, even non-active
-    allPlayers.forEach(p => {
-      roster[escKey(p.name)].sessionNet = (p.sessionNet || 0) - s.stake;
-    });
-    currentPot += allPlayers.length * s.stake;
-    gsUpdate.guessPot = currentPot;
-  }
 
   if (correct.length === 0) {
     // Nobody right — pot rolls over to next spin
@@ -1460,18 +1480,28 @@ function buildGuessResultsHTML(allPlayers, active, guesses, landed, correct, win
 
 window.hostNextGuessSpin = async function() {
   if (!amHost) return;
-  const pot = cachedRoom.gameState?.guessPot || 0;
-  await update(ref(db, `rooms2/${roomCode}/gameState`), {
-    showResults:  false,
-    showNext:     false,
-    nextTs:       Date.now(),
-    statusMsg:    pot > 0
-      ? `Pot is $${pot} — everyone pick a letter!`
-      : 'Pick your letter, then wait for the spin!',
-    tieMsg:       '',
-    inPlayoff:    false,
-    playoffNames: [], // reset to all players after failed playoff
-    guesses:      {}
+  const gs      = cachedRoom.gameState;
+  const s       = cachedRoom.settings;
+  const players = rosterArr(cachedRoom.roster);
+
+  // Charge everyone stake NOW — pot shows what's at stake before the spin
+  const newPot = (gs.guessPot || 0) + players.length * s.stake;
+  const rosterUpdates = {};
+  players.forEach(p => {
+    rosterUpdates[`roster/${escKey(p.name)}`] = { ...p, sessionNet: (p.sessionNet||0) - s.stake };
+  });
+
+  await update(roomRef, {
+    ...rosterUpdates,
+    'gameState/showResults':  false,
+    'gameState/showNext':     false,
+    'gameState/nextTs':       Date.now(),
+    'gameState/guessPot':     newPot,
+    'gameState/statusMsg':    `Pot is $${newPot} — everyone pick a letter!`,
+    'gameState/tieMsg':       '',
+    'gameState/inPlayoff':    false,
+    'gameState/playoffNames': [],
+    'gameState/guesses':      {}
   });
 };
 
@@ -1592,6 +1622,40 @@ window.hostPlayAgain = async function() {
     roster: cleanRoster,
     gameState: null
   });
+};
+
+window.doubleStake = async function() {
+  if (!amHost) return;
+  const current  = cachedRoom?.settings?.stake || 5;
+  const newStake = current * 2;
+  const extraPerPlayer = current; // each player pays the difference (current = newStake - current)
+
+  const updates = { 'settings/stake': newStake };
+
+  // In guess mode mid-spin: top up the current pot with the extra charge
+  if (cachedRoom?.phase === 'guess' && cachedRoom?.gameState) {
+    const players   = rosterArr(cachedRoom.roster);
+    const curPot    = cachedRoom.gameState.guessPot || 0;
+    const newPot    = curPot + players.length * extraPerPlayer;
+    updates['gameState/guessPot'] = newPot;
+    updates['gameState/statusMsg'] = `💥 Doubled! Pot is now $${newPot} — pick your letter!`;
+    players.forEach(p => {
+      updates[`roster/${escKey(p.name)}`] = { ...p, sessionNet: (p.sessionNet||0) - extraPerPlayer };
+    });
+    // Update cachedRoom immediately
+    if (cachedRoom.gameState) {
+      cachedRoom.gameState.guessPot = newPot;
+      cachedRoom.roster = cachedRoom.roster || {};
+      players.forEach(p => { cachedRoom.roster[escKey(p.name)].sessionNet = (p.sessionNet||0) - extraPerPlayer; });
+    }
+  }
+
+  await update(roomRef, updates);
+  if (cachedRoom?.settings) cachedRoom.settings.stake = newStake;
+
+  // Update input if visible
+  const el = $('stake-amount');
+  if (el) el.value = newStake;
 };
 
 window.confirmReset = async function() {
