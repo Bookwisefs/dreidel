@@ -840,9 +840,9 @@ function renderGame() {
   const ov = $('overlay');
   if (g.dbl && stage === 'optin') {
     const dv = g.dv || {}, mine = dv[escKey(me)], nx = s.stake * 2, pend = on.filter(n => dv[escKey(n)] === undefined).length;
-    $('overlay-box').innerHTML = `<div class="ov-emoji">🎲</div><div class="ov-title">Double or Nothing?</div><div class="ov-name">$${s.stake} → $${nx}</div><div class="ov-detail">Everyone has to say yes to double the stake.</div>
+    $('overlay-box').innerHTML = `<div class="ov-emoji">🎲</div><div class="ov-title">Double or Nothing?</div><div class="ov-name">$${s.stake} → $${nx}</div><div class="ov-detail">If anyone says yes, the stake doubles. Say no to sit it out (you can still hop back in).</div>
       <div class="ov-list">${on.map(n => `<div class="res-row"><span class="res-name">${esc(n)}${n === me ? ' (you)' : ''}</span>${amHost ? `<button class="optin-btn ${dv[escKey(n)] === true ? 'on-in' : ''}" data-act="dvote" data-v="1" data-n="${esc(n)}">Yes</button><button class="optin-btn ${dv[escKey(n)] === false ? 'on-out' : ''}" data-act="dvote" data-v="0" data-n="${esc(n)}">No</button>` : `<span class="badge ${dv[escKey(n)] === true ? 'pos' : dv[escKey(n)] === false ? 'neg' : 'neutral'}">${dv[escKey(n)] === true ? 'YES' : dv[escKey(n)] === false ? 'NO' : '…'}</span>`}</div>`).join('')}</div>
-      ${(mine === undefined && !amHost) ? `<div style="display:flex;gap:8px"><button class="btn-primary" data-act="dvote" data-v="1">✋ Double it!</button><button class="btn-secondary" data-act="dvote" data-v="0">No thanks</button></div>` : (amHost ? '' : `<div class="wait-note">Waiting for ${pend} more…</div>`)}
+      ${(mine === undefined && !amHost) ? `<div style="display:flex;gap:8px"><button class="btn-primary" data-act="dvote" data-v="1">✋ Double it!</button><button class="btn-secondary" data-act="dvote" data-v="0">Sit out</button></div>` : (amHost ? '' : `<div class="wait-note">Waiting for ${pend} more…</div>`)}
       ${!amHost ? claimHtml() : ''}
       ${amHost ? `<button class="btn-primary" style="margin-top:8px" data-act="dforce">Decide now (no answer = no)</button><button class="btn-secondary" style="margin-top:8px" data-act="dskip">Skip — keep $${s.stake}</button>` : ''}`;
     ov.classList.add('show'); return;
@@ -1023,9 +1023,9 @@ function setSetting(k, v) { if (!amHost) return; const P = { [`settings/${k}`]: 
 function dblDecide(force) {
   const g = room.g || {}, dv = g.dv || {}, on = onlineNames();
   if (!force && on.some(n => dv[escKey(n)] === undefined)) return;
-  const yes = on.every(n => dv[escKey(n)] === true);
+  const yes = on.some(n => dv[escKey(n)] === true);
   const P = G({ dbl: null, dv: null, same: 0 });
-  if (yes) P['settings/stake'] = Math.min(100000, settings().stake * 2);
+  if (yes) { P['settings/stake'] = Math.min(100000, settings().stake * 2); on.forEach(n => { if (dv[escKey(n)] !== true) P[`g/ans/${escKey(n)}`] = false; }); }
   upd(P);
 }
 
