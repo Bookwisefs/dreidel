@@ -269,19 +269,9 @@
         <div class="variant-btn" id="m-classic" data-act="mode" data-v="classic">🕎 Classic<small>Every round has a winner</small></div>
         <div class="variant-btn" id="m-jackpot" data-act="mode" data-v="jackpot">💰 Jackpot<small>Pot grows until a lone Gimmel</small></div>
       </div>
-      <div id="l-classic-opts" style="margin-top:6px">
-        <label>How a round is played</label>
-        <div class="variant-toggle">
-          <div class="variant-btn" id="f-best" data-act="fmt" data-v="best">Best of N<small>N spins, most wins</small></div>
-          <div class="variant-btn" id="f-first" data-act="fmt" data-v="first">First to N<small>First to N wins</small></div>
-        </div>
-        <label id="l-n-lbl">Spins per round</label>
-        <input type="number" id="l-n" min="1" max="99" inputmode="numeric">
-      </div>
-      <label>Stake — everyone who's in puts in the same amount</label>
+      <label>Starting stake per spin — everyone who's in puts in the same amount (you can change it every spin)</label>
       <div class="stake-row">
         <input type="number" id="l-stake" min="1" max="100000" inputmode="numeric">
-        <button class="btn-double" data-act="dbl">✖️2 Double or Nothing</button>
       </div>
     </div>
     <div class="panel" id="l-guest" style="display:none">
@@ -311,6 +301,7 @@
     <div id="g-table" class="table"></div>
     <div class="info-note" id="g-sitout" style="text-align:center"></div>
     <div class="results-card" id="g-results" style="display:none"></div>
+    <div id="g-stakebox"></div>
     <div class="controls" id="g-controls"></div>
     <div id="g-takeover"></div>
     <div class="heb-legend" id="g-legend"></div>
@@ -439,6 +430,7 @@ function onRoom(r) {
     resolvedTs = ts;
     setTimeout(() => hostResolve(ts), Math.max(400, RESOLVE_MS - (Date.now() - (g.trig.at || Date.now()))));
   }
+  if (amHost && g.dbl) dblDecide(false);
   render();
 }
 
@@ -482,15 +474,10 @@ function renderLobby() {
   $('l-wait').style.display = amHost ? 'none' : '';
   $('m-classic').classList.toggle('active', s.mode === 'classic');
   $('m-jackpot').classList.toggle('active', s.mode === 'jackpot');
-  $('l-classic-opts').style.display = s.mode === 'classic' ? '' : 'none';
-  $('f-best').classList.toggle('active', s.fmt === 'best');
-  $('f-first').classList.toggle('active', s.fmt === 'first');
-  $('l-n-lbl').textContent = s.fmt === 'best' ? 'Spins per round' : 'Wins needed to take the round';
-  if (document.activeElement !== $('l-n')) $('l-n').value = s.n;
   if (document.activeElement !== $('l-stake')) $('l-stake').value = s.stake;
   $('l-guest-sum').innerHTML = s.mode === 'jackpot'
     ? `💰 <b>Jackpot</b> · $${s.stake} a spin<br><small>Pot keeps growing. Only a lone Gimmel takes it.</small>`
-    : `🕎 <b>Classic</b> · $${s.stake} a round · ${s.fmt === 'best' ? 'Best of ' + s.n + ' spins' : 'First to ' + s.n + ' wins'}<br><small>Highest letter wins each spin. Most wins takes the pot.</small>`;
+    : `🕎 <b>Classic</b> · $${s.stake} a spin <br><small>Highest letter wins the pot. Ties re-spin.</small>`;
   const hostAway = !on.has(room.host);
   $('l-takeover').innerHTML = (!amHost && hostAway) ? `<button class="btn-double" style="width:100%" data-act="takeover">👑 Host left — take over as host</button>` : '';
   $('l-start').disabled = on.size < 2;
@@ -536,14 +523,14 @@ function renderGame() {
 
   // header
   let h = jack ? `<span>💰 <strong>Jackpot</strong></span><span>Spin ${g.spinNo || 1}</span><span>Stake $${s.stake}</span>`
-    : `<span>🕎 <strong>Classic</strong> · Round ${g.round || 1}</span><span>${s.fmt === 'best' ? `Spin ${Math.min((g.spinNo || 0) + 1, s.n)} of ${s.n}` : `First to ${s.n}`}</span><span>Stake $${s.stake}</span>`;
+    : `<span>🕎 <strong>Classic</strong> · Round ${g.round || 1}</span><span>Stake $${s.stake}</span>`;
   $('g-head').innerHTML = h;
-  $('g-rules').textContent = jack ? 'Everyone in pays the stake each spin. A lone Gimmel takes the whole pot.' : 'Highest letter wins the spin. Ties re-spin. Most spin wins takes the round pot.';
+  $('g-rules').textContent = jack ? 'Everyone in pays the stake each spin. A lone Gimmel takes the whole pot.' : 'Highest letter wins the pot. Ties re-spin.';
 
   // status
   let st = '';
   if (stage === 'optin') st = jack ? `Jackpot is $${g.pot || 0} — who's in this spin?` : `Round ${g.round || 1} — who's in?`;
-  else if (stage === 'ready') st = active.length < ins.length ? `${g.sd ? '⚔️ Sudden death' : '🔄 Tiebreaker'}: ${active.join(' & ')}` : (jack ? `💰 $${g.pot || 0} on the line` : `Pot $${g.pot || 0} — ${ins.length} players in`);
+  else if (stage === 'ready') st = active.length < ins.length ? `🔄 Tiebreaker: ${active.join(' & ')}` : (jack ? `💰 $${g.pot || 0} on the line` : `Pot $${g.pot || 0} — ${ins.length} players in`);
   else if (stage === 'spinning') st = 'Spinning…';
   else if (stage === 'result' && !animating) st = (g.last && g.last.msg) || '';
   $('g-status').textContent = st;
@@ -586,7 +573,7 @@ function renderGame() {
         if (c.shown !== g.trig.ts) { snapCard(n, rows[n]); c.shown = g.trig.ts; }
       } else if (stage === 'spinning' || (stage === 'result' && animating)) { lab.className = 'd-label'; lab.textContent = ''; }
       else { lab.className = 'd-label'; lab.textContent = ''; }
-      sub.textContent = jack ? '' : `Wins: ${scores[escKey(n)] || 0}`;
+      sub.textContent = '';
       if (stage === 'ready' && !c.wob.classList.contains('spinning')) { /* idle */ }
     });
     $('g-sitout').textContent = on.filter(n => !ins.includes(n)).length ? 'Sitting out: ' + on.filter(n => !ins.includes(n)).join(', ') : '';
@@ -610,7 +597,6 @@ function renderGame() {
     if (stage === 'optin') {
       const ans = g.ans || {}, inCount = on.filter(n => ans[escKey(n)] === true).length;
       html += `<button class="btn-primary" data-act="lock" ${inCount < 2 ? 'disabled' : ''}>${inCount < 2 ? 'Need at least 2 players in' : `Lock in ${inCount} players`}</button>`;
-      html += `<button class="btn-double" data-act="dbl">✖️2 Double or Nothing (stake $${s.stake} → $${s.stake * 2})</button>`;
     } else if (stage === 'ready') html += `<button class="btn-spin" data-act="spin">🌀 SPIN!</button>`;
     else if (stage === 'result' && !animating && !g.over) html += `<button class="btn-next" data-act="next">${g.next === 'optin' ? (jack ? '➡️ Next spin' : '➡️ Continue') : '🔄 Spin again'}</button>`;
     html += `<button class="btn-secondary" data-act="endgame" id="btn-end">${jack && (g.pot || 0) > 0 ? 'End game (refunds the jackpot)' : 'End game / change mode'}</button>`;
@@ -621,6 +607,11 @@ function renderGame() {
     html += `<button class="btn-secondary" data-act="leave">Leave room</button>`;
   }
   ct.innerHTML = html;
+  const sb = $('g-stakebox');
+  if (amHost && stage === 'optin') {
+    if (!sb.firstChild) sb.innerHTML = `<label style="text-align:center">Stake for this spin ($) — change it any spin</label><input type="number" id="g-stake" min="1" max="100000" inputmode="numeric" style="text-align:center">`;
+    const inp = $('g-stake'); if (document.activeElement !== inp) inp.value = s.stake;
+  } else sb.innerHTML = '';
   $('g-takeover').innerHTML = (!amHost && !on.includes(room.host)) ? `<button class="btn-double" style="width:100%" data-act="takeover">👑 Host left — take over as host</button>` : '';
 
   // legend
@@ -630,6 +621,14 @@ function renderGame() {
 
   // overlay
   const ov = $('overlay');
+  if (g.dbl && stage === 'optin') {
+    const dv = g.dv || {}, mine = dv[escKey(me)], nx = s.stake * 2, pend = on.filter(n => dv[escKey(n)] === undefined).length;
+    $('overlay-box').innerHTML = `<div class="ov-emoji">🎲</div><div class="ov-title">Double or Nothing?</div><div class="ov-name">$${s.stake} → $${nx}</div><div class="ov-detail">Everyone has to say yes to double the stake.</div>
+      <div class="ov-list">${on.map(n => `<div class="res-row"><span class="res-name">${esc(n)}${n === me ? ' (you)' : ''}</span><span class="badge ${dv[escKey(n)] === true ? 'pos' : dv[escKey(n)] === false ? 'neg' : 'neutral'}">${dv[escKey(n)] === true ? 'YES' : dv[escKey(n)] === false ? 'NO' : '…'}</span></div>`).join('')}</div>
+      ${mine === undefined ? `<div style="display:flex;gap:8px"><button class="btn-primary" data-act="dvote" data-v="1">✋ Double it!</button><button class="btn-secondary" data-act="dvote" data-v="0">No thanks</button></div>` : `<div class="wait-note">Waiting for ${pend} more…</div>`}
+      ${amHost && pend ? `<button class="btn-secondary" style="margin-top:8px" data-act="dforce">Decide now (no answer = no)</button>` : ''}`;
+    ov.classList.add('show'); return;
+  }
   if (g.over && stage === 'result' && !animating) {
     const o = g.over;
     $('overlay-box').innerHTML = `<div class="ov-emoji">${o.emoji || '🏆'}</div><div class="ov-title">${esc(o.title)}</div><div class="ov-name">${esc(o.name)}</div><div class="ov-detail">${esc(o.detail || '')}</div>
@@ -692,51 +691,24 @@ function hostSpin() {
 }
 
 // Pure resolvers — return { patch, nets } given current room data
-function resolveClassic(g, s, rows, roster) {
+function resolveClassic(g, s, rows) {
   const val = i => DREIDEL[i].val;
   const max = Math.max(...rows.map(r => val(r.i)));
   const winners = rows.filter(r => val(r.i) === max).map(r => r.n);
   const ins = toArr(g.ins), pot = g.pot || s.stake * ins.length;
-  const scores = Object.assign({}, g.scores || {});
-  const base = { last: { rows, winners: [], tied: [] }, next: 'ready' };
+  const base = { stage: 'result', next: 'ready', last: { rows, winners: [], tied: [] } };
   if (winners.length > 1) {
     base.last.tied = winners;
     base.last.msg = `🔄 Tie on ${DREIDEL[rows.find(r => val(r.i) === max).i].name}!`;
     base.last.detail = `${winners.join(' & ')} spin again`;
-    base.active = winners; base.stage = 'result';
+    base.active = winners;
     return { patch: base, nets: {} };
   }
-  const w = winners[0];
-  let spinNo = g.spinNo || 0, over = false, roundWinner = null;
-  base.last.winners = [w];
-  if (g.sd) { over = true; roundWinner = w; base.last.msg = `⚔️ ${w} wins sudden death!`; }
-  else {
-    scores[escKey(w)] = (scores[escKey(w)] || 0) + 1; spinNo += 1;
-    base.last.msg = `🏆 ${w} wins the spin!`;
-    base.scores = scores; base.spinNo = spinNo;
-    const finished = s.fmt === 'best' ? spinNo >= s.n : scores[escKey(w)] >= s.n;
-    if (finished) {
-      const top = Math.max(...ins.map(n => scores[escKey(n)] || 0));
-      const leaders = ins.filter(n => (scores[escKey(n)] || 0) === top);
-      if (leaders.length === 1) { over = true; roundWinner = leaders[0]; }
-      else {
-        base.sd = true; base.active = leaders;
-        base.last.detail = `Level on ${top} — ${leaders.join(' & ')} go to sudden death!`; base.last.tied = leaders;
-        base.stage = 'result'; return { patch: base, nets: {} };
-      }
-    } else {
-      base.active = ins; base.last.detail = ins.map(n => `${n} ${scores[escKey(n)] || 0}`).join(' · ');
-    }
-  }
-  base.stage = 'result';
-  if (!over) { base.sd = false; return { patch: base, nets: {} }; }
-  const nets = {}, deltas = [];
-  ins.forEach(n => { const d = n === roundWinner ? s.stake * (ins.length - 1) : -s.stake; nets[n] = d; deltas.push({ n, d }); });
-  base.last.winners = [roundWinner];
-  base.last.detail = `${roundWinner} takes the $${pot} pot`;
-  base.over = { emoji: '🏆', title: 'Round winner!', name: roundWinner, detail: `Takes the $${pot} pot`, rows: deltas };
-  base.last.msg = `🏆 ${roundWinner} wins the round!`;
-  base.next = 'optin';
+  const w = winners[0], nets = {}, deltas = [];
+  ins.forEach(n => { const d = n === w ? s.stake * (ins.length - 1) : -s.stake; nets[n] = d; deltas.push({ n, d }); });
+  base.last.winners = [w]; base.last.msg = `🏆 ${w} wins the round!`; base.last.detail = `Takes the $${pot} pot`;
+  base.over = { emoji: '🏆', title: 'Round winner!', name: w, detail: `Takes the $${pot} pot`, rows: deltas };
+  base.next = 'optin'; base.same = (g.same || 0) + 1;
   return { patch: base, nets };
 }
 
@@ -785,6 +757,7 @@ function hostContinue() {
   const g = room.g || {}, s = settings();
   const P = { stage: 'optin', ans: null, ins: null, active: null, last: null, trig: null, over: null, redo: false, sd: false };
   if (s.mode === 'classic') Object.assign(P, { round: (g.round || 1) + 1, spinNo: 0, scores: null, pot: 0 });
+  if (s.mode === 'classic' && (g.same || 0) >= 5) { P.dbl = true; P.dv = null; }
   upd(G(P));
 }
 
@@ -808,12 +781,14 @@ function setOptIn(v) {
   upd({ [`g/ans/${escKey(me)}`]: v });
 }
 
-function setSetting(k, v) { if (amHost) upd({ [`settings/${k}`]: v }); }
-function doubleStake() {
-  if (!amHost) return;
-  const g = room.g || {}, s = settings();
-  if (room.phase === 'game' && g.stage !== 'optin') return toast('You can double between rounds.');
-  setSetting('stake', Math.min(100000, s.stake * 2));
+function setSetting(k, v) { if (!amHost) return; const P = { [`settings/${k}`]: v }; if (k === 'stake' && room.g && v !== settings().stake) P['g/same'] = 0; upd(P); }
+function dblDecide(force) {
+  const g = room.g || {}, dv = g.dv || {}, on = onlineNames();
+  if (!force && on.some(n => dv[escKey(n)] === undefined)) return;
+  const yes = on.every(n => dv[escKey(n)] === true);
+  const P = G({ dbl: null, dv: null, same: 0 });
+  if (yes) P['settings/stake'] = Math.min(100000, settings().stake * 2);
+  upd(P);
 }
 
 // ═══════════════ EVENTS ═══════════════
@@ -822,17 +797,20 @@ const acts = {
   copy: () => { const l = location.origin + location.pathname + '?room=' + code; (navigator.clipboard ? navigator.clipboard.writeText(l) : Promise.reject()).then(() => toast('Link copied!'), () => toast(l)); },
   drawer: () => { drawerOpen = !drawerOpen; renderBal(); },
   mode: b => setSetting('mode', b.dataset.v), fmt: b => setSetting('fmt', b.dataset.v),
-  dbl: doubleStake, start: startGame, lock: lockIn, spin: hostSpin, next: hostNext, cont: hostContinue, endgame: hostEnd,
+  start: startGame, lock: lockIn, spin: hostSpin, next: hostNext, cont: hostContinue, endgame: hostEnd,
   optin: b => setOptIn(b.dataset.v === '1'),
-  takeover: () => upd({ host: me })
+  takeover: () => upd({ host: me }),
+  dvote: b => upd({ [`g/dv/${escKey(me)}`]: b.dataset.v === '1' }),
+  dforce: () => amHost && dblDecide(true)
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]');
   if (b && acts[b.dataset.act] && !b.disabled) { acts[b.dataset.act](b); return; }
   if (drawerOpen && !e.target.closest('#balbar')) { drawerOpen = false; renderBal(); }
 });
+let stakeT;
+document.addEventListener('input', e => { if (e.target.id === 'g-stake') { clearTimeout(stakeT); const v = e.target.value; stakeT = setTimeout(() => setSetting('stake', Math.max(1, Math.min(100000, parseInt(v) || 5))), 700); } });
 $('l-stake').addEventListener('change', e => { const v = Math.max(1, Math.min(100000, parseInt(e.target.value) || 5)); setSetting('stake', v); });
-$('l-n').addEventListener('change', e => { const v = Math.max(1, Math.min(99, parseInt(e.target.value) || 5)); setSetting('n', v); });
 ['e-code-new', 'e-code-join'].forEach(id => $(id).addEventListener('input', e => { e.target.value = cleanCode(e.target.value); }));
 window.__dbg = () => ({ room, me, amHost });
 
