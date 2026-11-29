@@ -301,6 +301,7 @@
       <div class="room-link">Scan to join</div>
       <button class="copy-btn" data-act="copy">📋 Copy invite link</button>
       <button class="copy-btn" data-act="tvopen">📺 Open scoreboard</button>
+      <button class="copy-btn" data-act="payopen">💵 Payouts</button>
     </div>
     <div class="panel">
       <h3>Players here</h3>
@@ -329,6 +330,11 @@
       <div class="roster-list" id="l-roster"></div>
       <div class="info-note" style="margin-top:8px">Money carries over between rounds, games and modes.</div>
     </div>
+    <div class="panel" id="l-clean" style="display:none">
+      <h3>Clean up</h3>
+      <button class="btn-secondary" id="b-reset" data-act="resetmoney">🧹 Reset everyone's money to $0</button>
+      <button class="btn-secondary" id="b-delete" data-act="delroom" style="margin-top:8px">🗑 Delete this room</button>
+    </div>
     <div id="l-takeover"></div>
     <button class="btn-primary" id="l-start" data-act="start">Start game</button>
     <div class="wait-note" id="l-wait" style="display:none">Waiting for the host to start…</div>
@@ -349,6 +355,15 @@
     <div class="controls" id="g-controls"></div>
     <div id="g-takeover"></div>
     <div class="heb-legend" id="g-legend"></div>
+  </div>
+
+  <!-- PAYOUTS -->
+  <div class="screen" id="screen-pay">
+    <div class="tv-head"><div><div class="tv-title">💵 Payouts</div><div class="tv-sub" id="pay-sub"></div></div></div>
+    <div class="panel"><h3>Who pays who</h3><div id="pay-list"></div></div>
+    <div class="panel"><h3>Final balances</h3><div id="pay-bal"></div></div>
+    <button class="btn-primary" data-act="paycopy">📋 Copy summary</button>
+    <div class="info-note" style="text-align:center">Based on the current balances. Reset money in the lobby once everyone's settled up.</div>
   </div>
 
   <!-- SCOREBOARD (spectator) -->
@@ -438,7 +453,7 @@ function say(text, delay) {
 let sayReady = '';
 
 // ───────── state ─────────
-let tvMode = false;
+let tvMode = false, viewKind = 'tv';
 let code = '', me = '', amHost = false, room = null, unsub = null;
 let lastTs = 0, animating = false, animTimer = null, resolvedTs = 0;
 let drawerOpen = false;
@@ -509,7 +524,7 @@ function leaveRoom() {
 
 // ═══════════════ ROOM SNAPSHOT ═══════════════
 function onRoom(r) {
-  if (tvMode && (!r || !r.phase)) { $('tv-sub').textContent = 'Waiting for room ' + code + '…'; room = null; return; }
+  if (tvMode && (!r || !r.phase)) { $('pay-sub').textContent = 'Room not found'; $('tv-sub').textContent = 'Waiting for room ' + code + '…'; room = null; return; }
   if (!r || !r.phase) { toast('This room was closed.'); return leaveRoom(); }
   room = r; amHost = r.host === me;
   const g = r.g || {};
@@ -527,9 +542,18 @@ function onRoom(r) {
   render();
 }
 
+setInterval(() => { if (room && amHost && !tvMode) update(ref(db, `rooms2/${code}`), { hb: Date.now() }); if (room && !amHost && !tvMode) render(); }, 5000);
+const hostAway = () => !onlineNames().includes(room.host) || (room.hb && Date.now() - room.hb > 25000);
+const claimHtml = () => hostAway() ? `<button class="btn-double" style="width:100%;margin-top:10px" data-act="takeover">👑 Host seems away — take over as host</button>` : `<button class="btn-secondary" style="margin-top:10px" data-act="takeover">👑 Claim host</button>`;
+let dismissedTs = 0;
+let claimArmed = false, claimT;
+function claimHost() {
+  if (!hostAway() && !claimArmed) { claimArmed = true; toast('Tap "Claim host" again to take over'); clearTimeout(claimT); claimT = setTimeout(() => claimArmed = false, 4000); return; }
+  claimArmed = false; upd({ host: me, hb: Date.now() });
+}
 function render() {
   if (!room) return;
-  if (tvMode) { showScreen('screen-tv'); $('balbar').style.display = 'none'; return renderTV(); }
+  if (tvMode) { showScreen(viewKind === 'pay' ? 'screen-pay' : 'screen-tv'); $('balbar').style.display = 'none'; return viewKind === 'pay' ? renderPay() : renderTV(); }
   renderBal();
   if (room.phase === 'game') { showScreen('screen-game'); renderGame(); }
   else { showScreen('screen-lobby'); renderLobby(); $('overlay').classList.remove('show'); }
@@ -562,10 +586,10 @@ const joinUrl = () => location.origin + location.pathname + '?room=' + code;
 const tvUrl = () => joinUrl() + '&view=tv';
 
 // ═══════════════ SCOREBOARD (spectator) ═══════════════
-function startTV(c) {
-  tvMode = true; code = c; muted = true;
+function startTV(c, kind) {
+  tvMode = true; viewKind = kind || 'tv'; code = c; muted = true;
   document.body.classList.add('tv');
-  showScreen('screen-tv'); $('balbar').style.display = 'none';
+  showScreen(viewKind === 'pay' ? 'screen-pay' : 'screen-tv'); $('balbar').style.display = 'none';
   $('tv-code').textContent = c; $('tv-sub').textContent = 'Connecting to room ' + c + '…';
   $('tv-qr').innerHTML = qrSvg(joinUrl());
   unsub = onValue(ref(db, `rooms2/${code}`), snap => onRoom(snap.val()));
@@ -615,6 +639,29 @@ function renderTV() {
   $('tv-feed').innerHTML = keys.map(k => { const e = room.log[k]; return `<div class="tv-feed-row">${esc(e.m || '')}<small>${esc(e.d || '')}</small></div>`; }).join('') || '<div class="info-note">Results will show up here</div>';
 }
 
+// ═══════════════ PAYOUTS ═══════════════
+function settle() {
+  const cr = [], dr = [];
+  rosterArr().forEach(p => { const n = p.net || 0; if (n > 0) cr.push({ n: p.name, a: n }); else if (n < 0) dr.push({ n: p.name, a: -n }); });
+  cr.sort((x, y) => y.a - x.a); dr.sort((x, y) => y.a - x.a);
+  const out = []; let i = 0, j = 0;
+  while (i < dr.length && j < cr.length) {
+    const m = Math.min(dr[i].a, cr[j].a); out.push({ from: dr[i].n, to: cr[j].n, a: m });
+    dr[i].a -= m; cr[j].a -= m; if (!dr[i].a) i++; if (!cr[j].a) j++;
+  }
+  return out;
+}
+function payText() {
+  const t = settle();
+  return `🕎 Dreidel payouts (${code})\n` + (t.length ? t.map(x => `${x.from} pays ${x.to} $${x.a}`).join('\n') : 'Everyone is even.') + '\n\nBalances:\n' + rosterArr().sort((a, b) => (b.net || 0) - (a.net || 0)).map(p => `${p.name}: ${signed(p.net || 0)}`).join('\n');
+}
+function renderPay() {
+  const t = settle();
+  $('pay-sub').textContent = `Room ${code} · ${rosterArr().length} players`;
+  $('pay-list').innerHTML = t.length ? t.map(x => `<div class="res-row"><span class="res-name">${esc(x.from)}</span><span style="color:var(--silver)">pays</span><span class="res-name" style="text-align:right">${esc(x.to)}</span><span class="badge win">$${x.a}</span></div>`).join('') : '<div class="info-note" style="text-align:center">Everyone is even — nothing to pay. 🎉</div>';
+  $('pay-bal').innerHTML = rosterArr().sort((a, b) => (b.net || 0) - (a.net || 0)).map(p => `<div class="roster-item"><span class="nm">${esc(p.name)}</span><span class="am ${cls(p.net || 0)}">${signed(p.net || 0)}</span></div>`).join('');
+}
+
 // ═══════════════ LOBBY ═══════════════
 function renderLobby() {
   const s = settings();
@@ -626,6 +673,7 @@ function renderLobby() {
   $('l-roster').innerHTML = rosterArr().sort((a, b) => (b.net || 0) - (a.net || 0)).map(p =>
     `<div class="roster-item"><span class="nm">${esc(p.name)}</span><span class="am ${cls(p.net || 0)}">${signed(p.net || 0)}</span></div>`).join('');
   $('l-host').style.display = amHost ? '' : 'none';
+  $('l-clean').style.display = amHost ? '' : 'none';
   $('l-guest').style.display = amHost ? 'none' : '';
   $('l-start').style.display = amHost ? '' : 'none';
   $('l-wait').style.display = amHost ? 'none' : '';
@@ -635,8 +683,7 @@ function renderLobby() {
   $('l-guest-sum').innerHTML = s.mode === 'jackpot'
     ? `💰 <b>Jackpot</b> · $${s.stake} a spin<br><small>Pot keeps growing. Only a lone Gimmel takes it.</small>`
     : `🕎 <b>Classic</b> · $${s.stake} a spin <br><small>Highest letter wins the pot. Ties re-spin.</small>`;
-  const hostAway = !on.has(room.host);
-  $('l-takeover').innerHTML = (!amHost && hostAway) ? `<button class="btn-double" style="width:100%" data-act="takeover">👑 Host left — take over as host</button>` : '';
+  $('l-takeover').innerHTML = amHost ? '' : (hostAway() ? `<button class="btn-double" style="width:100%" data-act="takeover">👑 Host seems away — take over as host</button>` : `<button class="btn-secondary" data-act="takeover">👑 Claim host</button>`);
   $('l-start').disabled = on.size < 2;
   $('l-start').textContent = on.size < 2 ? 'Waiting for another player…' : (room.g && room.g.round ? 'Start new game' : 'Start game');
 }
@@ -775,14 +822,14 @@ function renderGame() {
     else if (stage === 'result' && !animating) html += `<div class="wait-note">Waiting for the host…</div>`;
     html += `<button class="btn-secondary" data-act="leave">Leave room</button>`;
   }
-  html += `<button class="btn-secondary" data-act="tvopen">📺 Open scoreboard (for a TV or screen)</button>`;
+  html += `<button class="btn-secondary" data-act="tvopen">📺 Open scoreboard (for a TV or screen)</button><button class="btn-secondary" data-act="payopen">💵 Payouts — who owes who</button>`;
   ct.innerHTML = html;
   const sb = $('g-stakebox');
   if (amHost && stage === 'optin') {
     if (!sb.firstChild) sb.innerHTML = `<label style="text-align:center">Stake for this spin ($) — change it any spin</label><input type="number" id="g-stake" min="1" max="100000" inputmode="numeric" style="text-align:center">`;
     const inp = $('g-stake'); if (document.activeElement !== inp) inp.value = s.stake;
   } else sb.innerHTML = '';
-  $('g-takeover').innerHTML = (!amHost && !on.includes(room.host)) ? `<button class="btn-double" style="width:100%" data-act="takeover">👑 Host left — take over as host</button>` : '';
+  $('g-takeover').innerHTML = amHost ? '' : (hostAway() ? `<button class="btn-double" style="width:100%" data-act="takeover">👑 Host seems away — take over as host</button>` : `<button class="btn-secondary" data-act="takeover">👑 Claim host</button>`);
 
   // legend
   $('g-legend').innerHTML = jack
@@ -794,16 +841,17 @@ function renderGame() {
   if (g.dbl && stage === 'optin') {
     const dv = g.dv || {}, mine = dv[escKey(me)], nx = s.stake * 2, pend = on.filter(n => dv[escKey(n)] === undefined).length;
     $('overlay-box').innerHTML = `<div class="ov-emoji">🎲</div><div class="ov-title">Double or Nothing?</div><div class="ov-name">$${s.stake} → $${nx}</div><div class="ov-detail">Everyone has to say yes to double the stake.</div>
-      <div class="ov-list">${on.map(n => `<div class="res-row"><span class="res-name">${esc(n)}${n === me ? ' (you)' : ''}</span><span class="badge ${dv[escKey(n)] === true ? 'pos' : dv[escKey(n)] === false ? 'neg' : 'neutral'}">${dv[escKey(n)] === true ? 'YES' : dv[escKey(n)] === false ? 'NO' : '…'}</span></div>`).join('')}</div>
-      ${mine === undefined ? `<div style="display:flex;gap:8px"><button class="btn-primary" data-act="dvote" data-v="1">✋ Double it!</button><button class="btn-secondary" data-act="dvote" data-v="0">No thanks</button></div>` : `<div class="wait-note">Waiting for ${pend} more…</div>`}
-      ${amHost && pend ? `<button class="btn-secondary" style="margin-top:8px" data-act="dforce">Decide now (no answer = no)</button>` : ''}`;
+      <div class="ov-list">${on.map(n => `<div class="res-row"><span class="res-name">${esc(n)}${n === me ? ' (you)' : ''}</span>${amHost ? `<button class="optin-btn ${dv[escKey(n)] === true ? 'on-in' : ''}" data-act="dvote" data-v="1" data-n="${esc(n)}">Yes</button><button class="optin-btn ${dv[escKey(n)] === false ? 'on-out' : ''}" data-act="dvote" data-v="0" data-n="${esc(n)}">No</button>` : `<span class="badge ${dv[escKey(n)] === true ? 'pos' : dv[escKey(n)] === false ? 'neg' : 'neutral'}">${dv[escKey(n)] === true ? 'YES' : dv[escKey(n)] === false ? 'NO' : '…'}</span>`}</div>`).join('')}</div>
+      ${(mine === undefined && !amHost) ? `<div style="display:flex;gap:8px"><button class="btn-primary" data-act="dvote" data-v="1">✋ Double it!</button><button class="btn-secondary" data-act="dvote" data-v="0">No thanks</button></div>` : (amHost ? '' : `<div class="wait-note">Waiting for ${pend} more…</div>`)}
+      ${!amHost ? claimHtml() : ''}
+      ${amHost ? `<button class="btn-primary" style="margin-top:8px" data-act="dforce">Decide now (no answer = no)</button><button class="btn-secondary" style="margin-top:8px" data-act="dskip">Skip — keep $${s.stake}</button>` : ''}`;
     ov.classList.add('show'); return;
   }
-  if (g.over && stage === 'result' && !animating) {
+  if (g.over && stage === 'result' && !animating && (amHost || dismissedTs !== (g.trig && g.trig.ts))) {
     const o = g.over;
     $('overlay-box').innerHTML = `<div class="ov-emoji">${o.emoji || '🏆'}</div><div class="ov-title">${esc(o.title)}</div><div class="ov-name">${esc(o.name)}</div><div class="ov-detail">${esc(o.detail || '')}</div>
       <div class="ov-list">${toArr(o.rows).map(r => `<div class="res-row ${r.d > 0 ? 'win' : ''}"><span class="res-name">${esc(r.n)}${r.n === me ? ' (you)' : ''}</span><span class="badge ${r.d > 0 ? 'pos' : 'neg'}">${signed(r.d)}</span></div>`).join('')}</div>
-      ${amHost ? `<button class="btn-primary" data-act="cont">${jack ? 'Next spin' : 'Next round'}</button>` : '<div class="wait-note">Waiting for the host…</div>'}`;
+      ${amHost ? `<button class="btn-primary" data-act="cont">${jack ? 'Next spin' : 'Next round'}</button>` : `<div class="wait-note">Waiting for the host…</div><button class="btn-secondary" data-act="closeov">Close</button>${claimHtml()}`}`;
     ov.classList.add('show');
   } else ov.classList.remove('show');
 }
@@ -934,6 +982,22 @@ function hostContinue() {
   upd(G(P));
 }
 
+const armedBtns = {};
+function twoTap(id, label, fn) {
+  const b = $(id);
+  if (!armedBtns[id]) { armedBtns[id] = setTimeout(() => { armedBtns[id] = 0; const x = $(id); if (x) x.textContent = label; }, 3500); if (b) b.textContent = 'Tap again to confirm'; return; }
+  clearTimeout(armedBtns[id]); armedBtns[id] = 0; if (b) b.textContent = label; fn();
+}
+function resetMoney() {
+  if (!amHost) return;
+  twoTap('b-reset', "🧹 Reset everyone's money to $0", () => {
+    const P = { log: null, hb: null }; Object.keys(room.roster || {}).forEach(k => { P[`roster/${k}/net`] = 0; }); upd(P); toast('All money reset to $0');
+  });
+}
+function deleteRoom() {
+  if (!amHost) return;
+  twoTap('b-delete', '🗑 Delete this room', () => set(ref(db, `rooms2/${code}`), null));
+}
 let endArmed = false, endT;
 function hostEnd() {
   if (!amHost) return;
@@ -973,11 +1037,16 @@ const acts = {
   mode: b => setSetting('mode', b.dataset.v), fmt: b => setSetting('fmt', b.dataset.v),
   start: startGame, lock: lockIn, spin: hostSpin, next: hostNext, cont: hostContinue, endgame: hostEnd,
   optin: b => setOptIn(b.dataset.v === '1', b.dataset.n),
-  takeover: () => upd({ host: me }),
+  takeover: claimHost,
+  resetmoney: resetMoney, delroom: deleteRoom,
+  payopen: () => window.open(joinUrl() + '&view=pay', '_blank'),
+  paycopy: () => { const t = payText(); (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Copied!'), () => toast(t)); },
   tvopen: () => window.open(tvUrl(), '_blank'),
   tvgo: () => { const c = cleanCode($('e-code-join').value); if (!c) return $('e-err').textContent = 'Enter the room code first.'; location.href = location.pathname + '?room=' + c + '&view=tv'; },
   mute: () => { muted = !muted; try { localStorage.setItem('dreidel_mute', muted ? '1' : '0'); } catch (e) {} $('bal-mute').textContent = muted ? '🔇' : '🔊'; if (!muted) sfx.blip(); },
-  dvote: b => upd({ [`g/dv/${escKey(me)}`]: b.dataset.v === '1' }),
+  dvote: b => upd({ [`g/dv/${escKey((amHost && b.dataset.n) ? b.dataset.n : me)}`]: b.dataset.v === '1' }),
+  closeov: () => { dismissedTs = (room.g && room.g.trig && room.g.trig.ts) || 0; render(); },
+  dskip: () => amHost && upd(G({ dbl: null, dv: null, same: 0 })),
   dforce: () => amHost && dblDecide(true)
 };
 document.addEventListener('click', e => {
@@ -994,7 +1063,8 @@ window.__dbg = () => ({ room, me, amHost });
 // boot: ?room=CODE prefill, auto-rejoin
 (function boot() {
   const q = new URLSearchParams(location.search).get('room');
-  if (q && new URLSearchParams(location.search).get('view') === 'tv') return startTV(cleanCode(q));
+  const vw = new URLSearchParams(location.search).get('view');
+  if (q && (vw === 'tv' || vw === 'pay')) return startTV(cleanCode(q), vw);
   if (q) $('e-code-join').value = cleanCode(q);
   let sess = null; try { sess = JSON.parse(sessionStorage.getItem('dreidel_sess') || 'null'); } catch (e) {}
   if (sess && sess.code && sess.name && (!q || cleanCode(q) === sess.code)) { $('e-name').value = sess.name; joinRoom(sess); }
