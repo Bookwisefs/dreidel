@@ -775,6 +775,7 @@ function renderGame() {
     else if (stage === 'result' && !animating) html += `<div class="wait-note">Waiting for the host…</div>`;
     html += `<button class="btn-secondary" data-act="leave">Leave room</button>`;
   }
+  html += `<button class="btn-secondary" data-act="tvopen">📺 Open scoreboard (for a TV or screen)</button>`;
   ct.innerHTML = html;
   const sb = $('g-stakebox');
   if (amHost && stage === 'optin') {
