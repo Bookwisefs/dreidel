@@ -308,6 +308,19 @@
     <div class="err" id="e-err"></div>
   </div>
 
+  <!-- CHALLENGE -->
+  <div class="screen" id="screen-challenge">
+    <div class="panel" style="text-align:center;padding:26px 18px">
+      <div style="font-size:3.4rem">🕎</div>
+      <div class="ov-title" id="ch-title" style="margin:6px 0">You've been challenged!</div>
+      <div class="ov-name" id="ch-who"></div>
+      <div class="ov-detail" id="ch-detail" style="margin-top:6px"></div>
+      <button class="btn-primary" data-act="accept">✋ Accept the challenge</button>
+      <button class="btn-secondary" style="margin-top:10px" data-act="decline">Not now</button>
+      <div class="err" id="ch-err" style="margin-top:8px"></div>
+    </div>
+  </div>
+
   <!-- LOBBY -->
   <div class="screen" id="screen-lobby">
     <div class="room-code-display">
@@ -343,6 +356,11 @@
       <div class="info-note" style="text-align:center;margin-top:6px">The host sets the rules and starts the game.</div>
     </div>
 
+    <div class="panel" id="l-challenge" style="display:none">
+      <h3>🕎 Challenge a friend</h3>
+      <div class="add-row"><input type="text" id="l-chname" maxlength="14" placeholder="Friend's name" autocomplete="off"><button class="btn-add" data-act="challenge">Send</button></div>
+      <div class="info-note" style="margin-top:6px">They get a link with your challenge and the stake. One tap to accept — no code or name to type.</div>
+    </div>
     <div class="panel" id="l-add" style="display:none">
       <h3>Add a player (no phone needed)</h3>
       <div class="add-row"><input type="text" id="l-addname" maxlength="14" placeholder="Name" autocomplete="off"><button class="btn-add" data-act="addguest" data-src="l-addname">+ Add</button></div>
@@ -736,10 +754,11 @@ function renderLobby() {
   const on = new Set(onlineNames());
   $('l-online').innerHTML = rosterArr().filter(p => on.has(p.name)).map(p => `<span class="online-pip">${esc(p.name)}${p.name === room.host ? '<span class="host-badge">host</span>' : ''}</span>`).join('');
   $('l-roster').innerHTML = rosterArr().sort((a, b) => (b.net || 0) - (a.net || 0)).map(p =>
-    `<div class="roster-item"><span class="nm">${esc(p.name)}${p.guest ? ' <small>(guest)</small>' : ''}</span><span class="am ${cls(p.net || 0)}">${signed(p.net || 0)}</span>${amHost && p.guest ? `<button class="btn-icon" data-act="rmguest" data-n="${esc(p.name)}">✕</button>` : ''}</div>`).join('');
+    `<div class="roster-item"><span class="nm">${esc(p.name)}${p.guest ? ' <small>(guest)</small>' : (p.invited && !on.has(p.name) ? ' <small>(invited)</small>' : '')}</span><span class="am ${cls(p.net || 0)}">${signed(p.net || 0)}</span>${amHost && p.invited && !on.has(p.name) ? `<button class="btn-add" data-act="resend" data-n="${esc(p.name)}">📨</button>` : ''}${amHost && (p.guest || (p.invited && !on.has(p.name))) ? `<button class="btn-icon" data-act="rmguest" data-n="${esc(p.name)}">✕</button>` : ''}</div>`).join('');
   $('l-host').style.display = amHost ? '' : 'none';
   $('l-clean').style.display = amHost ? '' : 'none';
   $('l-add').style.display = amHost ? '' : 'none';
+  $('l-challenge').style.display = amHost ? '' : 'none';
   $('l-guest').style.display = amHost ? 'none' : '';
   $('l-start').style.display = amHost ? '' : 'none';
   $('l-wait').style.display = amHost ? 'none' : '';
@@ -1115,6 +1134,37 @@ function twoTap(id, label, fn) {
   if (!armedBtns[id]) { armedBtns[id] = setTimeout(() => { armedBtns[id] = 0; const x = $(id); if (x) x.textContent = label; }, 3500); if (b) b.textContent = 'Tap again to confirm'; return; }
   clearTimeout(armedBtns[id]); armedBtns[id] = 0; if (b) b.textContent = label; fn();
 }
+function challengeUrl(name) { return joinUrl() + '&challenge=' + encodeURIComponent(name); }
+function shareChallenge(name) {
+  const s = settings(), url = challengeUrl(name);
+  const text = `Hey ${name}, want to play Dreidel with me? 🕎 ${room.host} challenges you — ${s.mode === 'wheel' ? '$' + s.stake + ' base bet' : '$' + s.stake + ' a spin'}. Tap to accept:`;
+  if (navigator.share) navigator.share({ text, url }).catch(() => {});
+  else (navigator.clipboard ? navigator.clipboard.writeText(text + ' ' + url) : Promise.reject()).then(() => toast('Challenge copied — paste it into a message'), () => toast(url));
+}
+function sendChallenge() {
+  if (!amHost) return;
+  const inp = $('l-chname'), name = inp.value.trim().replace(/\s+/g, ' ').slice(0, 14);
+  if (!name) return;
+  const p = room.roster && room.roster[escKey(name)];
+  if (p && (p.guest || onlineNames().includes(name))) return toast(`"${name}" is already in the game.`);
+  const go = () => { inp.value = ''; shareChallenge(name); };
+  if (p) go(); else upd({ [`roster/${escKey(name)}`]: { name, net: 0, invited: true } }).then(go);
+}
+async function showChallenge(c, name) {
+  showScreen('screen-challenge'); $('balbar').style.display = 'none';
+  $('ch-who').textContent = name + ', do you want to play Dreidel?';
+  let r = null; try { const snap = await get(ref(db, `rooms2/${c}`)); r = snap.val(); } catch (e) {}
+  if (!r || !r.phase) { $('ch-title').textContent = 'Challenge not found'; $('ch-detail').textContent = 'This game may have ended. Ask for a new link.'; document.querySelector('[data-act=accept]').style.display = 'none'; return; }
+  const st = Object.assign({ mode: 'classic', stake: 5 }, r.settings || {});
+  $('ch-title').textContent = `${r.host} challenges you!`;
+  $('ch-detail').innerHTML = `${st.mode === 'wheel' ? '🎡 Wild Wheel' : st.mode === 'jackpot' ? '💰 Jackpot' : '🕎 Classic'} · $${st.stake} ${st.mode === 'wheel' ? 'base bet' : 'a spin'}`;
+  pendingChallenge = { code: c, name };
+}
+let pendingChallenge = null;
+function acceptChallenge() {
+  if (!pendingChallenge) return;
+  joinRoom({ code: pendingChallenge.code, name: pendingChallenge.name });
+}
 function addGuest(src) {
   if (!amHost) return;
   const inp = $(src), name = inp.value.trim().replace(/\s+/g, ' ').slice(0, 14);
@@ -1125,7 +1175,7 @@ function addGuest(src) {
 function rmGuest(name) {
   if (!amHost) return;
   const p = room.roster && room.roster[escKey(name)];
-  if (!p || !p.guest) return;
+  if (!p || !(p.guest || p.invited)) return;
   if ((p.net || 0) !== 0) return toast(`${name} has money on the board — reset money first.`);
   upd({ [`roster/${escKey(name)}`]: null });
 }
@@ -1179,6 +1229,7 @@ const acts = {
   start: startGame, lock: lockIn, spin: hostSpin, next: hostNext, cont: hostContinue, endgame: hostEnd,
   optin: b => setOptIn(b.dataset.v === '1', b.dataset.n),
   takeover: claimHost,
+  challenge: sendChallenge, resend: b => shareChallenge(b.dataset.n), accept: acceptChallenge, decline: () => { location.href = location.pathname; },
   pick: b => hostPick(b.dataset.n), size: b => setSize(b.dataset.v), spinwheel: hostSpinWheel, reopt: hostReopt,
   addguest: b => addGuest(b.dataset.src), rmguest: b => rmGuest(b.dataset.n),
   resetmoney: resetMoney, delroom: deleteRoom,
@@ -1207,6 +1258,9 @@ window.__dbg = () => ({ room, me, amHost });
 (function boot() {
   const q = new URLSearchParams(location.search).get('room');
   const vw = new URLSearchParams(location.search).get('view');
+  const chName = (new URLSearchParams(location.search).get('challenge') || '').trim().slice(0, 14);
+  let sess0 = null; try { sess0 = JSON.parse(sessionStorage.getItem('dreidel_sess') || 'null'); } catch (e) {}
+  if (q && chName && !(sess0 && sess0.code === cleanCode(q) && sess0.name === chName)) return showChallenge(cleanCode(q), chName);
   if (q && (vw === 'tv' || vw === 'pay')) return startTV(cleanCode(q), vw);
   if (q) $('e-code-join').value = cleanCode(q);
   let sess = null; try { sess = JSON.parse(sessionStorage.getItem('dreidel_sess') || 'null'); } catch (e) {}
