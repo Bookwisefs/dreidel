@@ -276,6 +276,7 @@
         <div><div class="bal-lbl">My money</div><div class="bal-val zero" id="bal-me">$0</div></div>
         <div class="bal-chev">tap to see<br>everyone ▾</div>
       </div>
+      <div class="bal-pot" id="bal-voice" data-act="voice" title="Voice announcer" style="min-width:44px;font-size:1.3rem;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:8px 8px">🗣</div>
       <div class="bal-pot" id="bal-mute" data-act="mute" style="min-width:48px;font-size:1.4rem;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:8px 10px">🔊</div>
       <div class="bal-pot" id="bal-pot-box"><div class="bal-lbl" id="bal-pot-lbl">Pot</div><div class="bal-val gold" id="bal-pot">$0</div></div>
     </div>
@@ -490,10 +491,11 @@ const sfx = {
 document.addEventListener('pointerdown', () => { ac(); try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch (e) {} }, { once: true });
 const clean = t => String(t || '').replace(/[^\w\s$.,'&!?-]/g, '').replace(/\s+/g, ' ').trim();
 function say(text, delay) {
-  if (muted || !text) return;
+  if (muted || !text || !voiceWanted()) return;
   setTimeout(() => { try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = 1; u.lang = 'en-US'; speechSynthesis.speak(u); } catch (e) {} }, delay || 0);
 }
 let sayReady = '';
+function voiceWanted() { let v = null; try { v = localStorage.getItem('dreidel_voice'); } catch (e) {} return v === null ? true : v === '1'; }
 
 // ───────── Wild Wheel rules ─────────
 // each rule set maps the four letters [Gimmel, Hey, Nun, Shin] -> [kind, multiplier]
@@ -644,6 +646,7 @@ function render() {
 function renderBal() {
   const s = settings(), g = room.g || {};
   $('bal-mute').textContent = muted ? '🔇' : '🔊';
+  $('bal-voice').style.opacity = (voiceWanted() && !muted) ? 1 : 0.35;
   const n = netOf(me), v = $('bal-me');
   v.textContent = signed(n); v.className = 'bal-val ' + (n > 0 ? 'pos' : n < 0 ? 'neg' : 'zero');
   let pot = 0, lbl = 'Pot';
@@ -817,7 +820,7 @@ function renderGame() {
   $('g-head').innerHTML = h;
   $('g-rules').textContent = wheel ? 'Pick a size, spin the wheel for the rules, then spin the dreidel for your fate.' : jack ? 'Everyone in pays the stake each spin. A lone Gimmel takes the whole pot.' : 'Highest letter wins the pot. Ties re-spin.';
 
-  if (amHost && stage === 'ready' && !wheel) { const k = (g.pot || 0) + '|' + active.join(','); if (k !== sayReady) { sayReady = k; say(active.length < ins.length ? 'Spin again: ' + active.join(' and ') : (jack ? `Jackpot is $${g.pot || 0}` : `Pot is $${g.pot || 0}`), 300); } }
+  if (stage === 'ready' && !wheel) { const k = (g.pot || 0) + '|' + active.join(','); if (k !== sayReady) { sayReady = k; say(active.length < ins.length ? 'Spin again: ' + active.join(' and ') : (jack ? `Jackpot is $${g.pot || 0}` : `Pot is $${g.pot || 0}`), 300); } }
   // status
   let st = '';
   if (wheel && stage !== 'optin' && stage !== 'result' && stage !== 'spinning') st = ({ pick: 'Who is up next?', size: `${g.turn}: pick your size`, wheel: `${g.turn}: spin the wheel!`, wheelspin: 'Spinning the wheel…', ready: `${g.turn}: spin the dreidel for your fate!` })[stage] || '';
@@ -855,7 +858,7 @@ function renderGame() {
     if (showRes && g.trig && playedTs !== g.trig.ts) {
       playedTs = g.trig.ts;
       if (Date.now() - (g.trig.at || 0) < 20000) {
-        if (amHost) say(clean(g.last.msg) + '. ' + clean(g.last.detail), 900);
+        say(clean(g.last.msg) + '. ' + clean(g.last.detail), 900);
         if (g.over && g.over.emoji === '💰') winners.includes(me) ? sfx.jackpot() : sfx.chime();
         else if (winners.includes(me)) sfx.win();
         else if (winners.length) (ins.includes(me) && !jack ? sfx.lose() : sfx.chime());
@@ -906,6 +909,17 @@ function renderGame() {
   // controls
   const ct = $('g-controls'); let html = '';
   const amIn = ins.includes(me);
+  const canSpin = stage === 'ready' || (wheel && stage === 'wheel');
+  const askedMe = (g.askSpin || {})[escKey(me)];
+  if (!amHost && canSpin) {
+    if (g.spinner === me) html += stage === 'ready' ? `<button class="btn-spin" data-act="spin">🌀 YOU SPIN!</button>` : `<button class="btn-spin" data-act="spinwheel">🎡 YOU SPIN THE WHEEL!</button>`;
+    else if (amIn) html += askedMe ? `<div class="wait-note">🙋 Asked — waiting for the host</div>` : `<button class="btn-secondary" data-act="askspin">🙋 Ask to spin</button>`;
+  }
+  if (amHost && canSpin) {
+    const ask = g.askSpin || {}, others = ins.filter(n => n !== me);
+    if (g.spinner) html += `<button class="btn-secondary" data-act="revoke">✅ ${esc(g.spinner)} can spin — take it back</button>`;
+    else if (others.length) html += `<div class="info-note" style="text-align:center">Let someone else spin:</div><div class="pick-grid">${others.map(n => `<button class="${ask[escKey(n)] ? 'next' : ''}" data-act="grant" data-n="${esc(n)}">${ask[escKey(n)] ? '🙋 ' : ''}${esc(n)}</button>`).join('')}</div>`;
+  }
   if (wheel && stage === 'pick' && amHost) {
     const sug = ins[(g.rot || 0) % Math.max(1, ins.length)];
     html += `<div class="pick-grid">${ins.map(n => `<button class="${n === sug ? 'next' : ''}" data-act="pick" data-n="${esc(n)}">${n === sug ? '▶ ' : ''}${esc(n)}</button>`).join('')}</div>`;
@@ -924,8 +938,8 @@ function renderGame() {
     html += `<button class="btn-secondary" data-act="endgame" id="btn-end">${jack && (g.pot || 0) > 0 ? 'End game (refunds the jackpot)' : 'End game / change mode'}</button>`;
   } else {
     if (stage === 'optin') html += `<div class="wait-note">Pick "I'm in" or "Sit out" above. The host will lock in and spin.</div>`;
-    else if (wheel && ['pick', 'size', 'wheel'].includes(stage)) html += `<div class="wait-note">${stage === 'size' && me === g.turn ? '' : stage === 'pick' ? 'The host is choosing who is up…' : stage === 'size' ? `${esc(g.turn)} is choosing a size…` : 'Waiting for the host to spin the wheel…'}</div>`;
-    else if (stage === 'ready') html += `<div class="wait-note">${amIn ? 'Waiting for the host to spin…' : "You're sitting this one out — watch the spin!"}</div>`;
+    else if (wheel && ['pick', 'size', 'wheel'].includes(stage) && !(stage === 'wheel' && g.spinner === me)) html += `<div class="wait-note">${stage === 'size' && me === g.turn ? '' : stage === 'pick' ? 'The host is choosing who is up…' : stage === 'size' ? `${esc(g.turn)} is choosing a size…` : 'Waiting for the host to spin the wheel…'}</div>`;
+    else if (stage === 'ready' && g.spinner !== me) html += `<div class="wait-note">${amIn ? 'Waiting for the host to spin…' : "You're sitting this one out — watch the spin!"}</div>`;
     else if (stage === 'result' && !animating) html += `<div class="wait-note">Waiting for the host…</div>`;
     html += `<button class="btn-secondary" data-act="leave">Leave room</button>`;
   }
@@ -1020,10 +1034,10 @@ function setSize(k) {
 }
 function hostSpinWheel() {
   const g = room.g || {}, s = settings();
-  if (!amHost || g.stage !== 'wheel') return;
+  if (!(amHost || g.spinner === me) || g.stage !== 'wheel') return;
   const sz = SIZES.find(z => z.k === g.size) || SIZES[0], idx = Math.floor(Math.random() * RULES.length), unit = s.stake * sz.m;
   const table = RULES[idx].t.map(([k, m]) => ({ k, a: unit * m }));
-  upd(G({ stage: 'wheelspin', wheel: { ts: Date.now() + Math.random(), at: Date.now(), idx, size: sz.n, table } }));
+  upd(G({ spinner: null, askSpin: null, stage: 'wheelspin', wheel: { ts: Date.now() + Math.random(), at: Date.now(), idx, size: sz.n, table } }));
 }
 function hostReopt() {
   if (!amHost) return;
@@ -1031,11 +1045,11 @@ function hostReopt() {
   upd(G({ stage: 'optin', ans }));
 }
 function hostSpin() {
-  if (!amHost) return;
   const g = room.g || {};
+  if (!(amHost || g.spinner === me)) return;
   if (g.stage !== 'ready') return;
   const rows = toArr(g.active).map(n => ({ n, i: Math.floor(Math.random() * 4) }));
-  upd(G({ stage: 'spinning', trig: { ts: Date.now() + Math.random(), at: Date.now(), rows }, last: null }));
+  upd(G({ stage: 'spinning', trig: { ts: Date.now() + Math.random(), at: Date.now(), rows }, last: null, spinner: null, askSpin: null }));
 }
 
 // Pure resolvers — return { patch, nets } given current room data
@@ -1229,6 +1243,10 @@ const acts = {
   start: startGame, lock: lockIn, spin: hostSpin, next: hostNext, cont: hostContinue, endgame: hostEnd,
   optin: b => setOptIn(b.dataset.v === '1', b.dataset.n),
   takeover: claimHost,
+  voice: () => { const v = !voiceWanted(); try { localStorage.setItem('dreidel_voice', v ? '1' : '0'); } catch (e) {} try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch (e) {} toast(v ? 'Voice announcer on' : 'Voice announcer off'); if (v && !muted) say('Voice on', 0); renderBal(); },
+  askspin: () => { const g = room.g || {}; if (['ready', 'wheel'].includes(g.stage)) { upd({ [`g/askSpin/${escKey(me)}`]: true }); toast('Asked the host to spin'); } },
+  grant: b => { if (amHost) upd({ 'g/spinner': b.dataset.n, [`g/askSpin/${escKey(b.dataset.n)}`]: null }); },
+  revoke: () => { if (amHost) upd({ 'g/spinner': null }); },
   challenge: sendChallenge, resend: b => shareChallenge(b.dataset.n), accept: acceptChallenge, decline: () => { location.href = location.pathname; },
   pick: b => hostPick(b.dataset.n), size: b => setSize(b.dataset.v), spinwheel: hostSpinWheel, reopt: hostReopt,
   addguest: b => addGuest(b.dataset.src), rmguest: b => rmGuest(b.dataset.n),
