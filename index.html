@@ -316,6 +316,7 @@
       <button class="btn-secondary" style="margin-top:8px" data-act="tvgo">📺 Just watching? Open the scoreboard</button>
     </div>
     <div class="err" id="e-err"></div>
+    <div class="info-note" style="text-align:center;opacity:.55;margin-top:14px">version Dec 11, 10:51 AM</div>
   </div>
 
   <!-- CHALLENGE -->
@@ -388,17 +389,16 @@
     </div>
     <div class="panel" id="l-sb">
       <h3>🌙 Shabbos Dreidel</h3>
-      <div class="info-note">It spins by itself all Shabbos. Just say the most you're ready to spend — the app randomizes everything else, and you find out after Shabbos how you did.</div>
+      <div class="info-note">Everyone who joins spins against everyone — all by itself over Shabbos. Results after.</div>
       <div id="sb-reveal" style="margin-top:8px"></div>
-      <div id="sb-who" style="display:none"><label>Playing as</label><select id="sb-as" style="width:100%;padding:11px;border-radius:8px;background:rgba(255,255,255,0.07);color:inherit;border:1px solid rgba(201,168,76,0.3);font-size:1rem"></select></div>
-      <label>Most I'm ready to spend $</label>
-      <input type="number" id="sb-max" min="1" max="100000" value="50" inputmode="numeric">
-      <label>Play against</label>
-      <select id="sb-vs" style="width:100%;padding:11px;border-radius:8px;background:rgba(255,255,255,0.07);color:inherit;border:1px solid rgba(201,168,76,0.3);font-size:1rem"></select>
-      <div id="sb-friend-box" style="display:none"><label>Friend's name (for the message)</label><input type="text" id="sb-friend" maxlength="15" placeholder="e.g. Moshe" autocomplete="off"></div>
-      <button class="btn-primary" id="sb-go" data-act="sbjoin" style="margin-top:10px">🌙 I'm in</button>
-      <div id="sb-status" style="margin-top:10px"></div>
-      <div id="sb-list" style="margin-top:10px"></div>
+      <div id="sb-form" style="display:none">
+        <div id="sb-who" style="display:none"><label>Playing as</label><select id="sb-as" style="width:100%;padding:11px;border-radius:8px;background:rgba(255,255,255,0.07);color:inherit;border:1px solid rgba(201,168,76,0.3);font-size:1rem"></select></div>
+        <label>The most I'm ready to spend $</label>
+        <input type="number" id="sb-max" min="1" max="100000" value="50" inputmode="numeric">
+        <button class="btn-primary" id="sb-go" data-act="sbjoin" style="margin-top:10px">🌙 I'm in</button>
+      </div>
+      <div id="sb-invite" style="display:none;margin-top:10px"><label>Invite a friend with a link</label><div class="add-row"><input type="text" id="sb-friend" maxlength="15" placeholder="Friend's name" autocomplete="off"><button class="btn-add" data-act="sbinvite">📨 Send</button></div></div>
+      <div id="sb-status" style="margin-top:12px"></div>
     </div>
     <div class="panel" id="l-add" style="display:none">
       <h3>Add a player (no phone needed)</h3>
@@ -419,6 +419,7 @@
     <button class="btn-primary" id="l-start" data-act="start">Start game</button>
     <div class="wait-note" id="l-wait" style="display:none">Waiting for the host to start…</div>
     <button class="btn-secondary" data-act="leave">Leave room</button>
+    <div class="info-note" style="text-align:center;opacity:.55;margin-top:10px">version Dec 11, 10:51 AM</div>
   </div>
 
   <!-- GAME -->
@@ -860,145 +861,107 @@ function renderLobby() {
 }
 
 
-// ═══════════════ SHABBOS DREIDEL (locked in now, revealed later) ═══════════════
-// room.sb = { reveal:ms, q:{key:{name,spins,max,lo,hi,to?}}, m:{id:{a,b,spins,max,lo,hi,res:[[la,lb,d],..],applied}} }
-const SB_MAX_SPINS = 200;
+// ═══════════════ SHABBOS DREIDEL — one shared table, runs by itself, revealed later ═══════════════
+// room.sb = { reveal:ms, p:{key:{name,max,at}}, lock:ts, res:{names:[..], nets:[..], spins:[[winnerIdx, pot, ...letters],..]}, applied }
+// letters are ranks 0..3 (3 = Gimmel, best); -1 = out of the game by then
 function rndInt(n) { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; }
-function sbTerms(a, b) { return { max: Math.min(a.max, b.max) }; } // when terms differ, play the tighter one
-function sbSimulate(t) { // one long game, randomized: ~30–60 spins, small and big stakes mixed; d is from A's side
-  const res = []; let net = 0, N = 30 + rndInt(31), top = Math.max(1, Math.round(t.max / 12));
-  for (let i = 0; i < N; i++) {
-    const la = rndInt(4), lb = rndInt(4); let d = 0;
-    if (la !== lb) {
-      const amt = 1 + rndInt(top);
-      d = la > lb ? amt : -amt;
-      if (net + d <= -t.max) d = -t.max - net; else if (net + d >= t.max) d = t.max - net; // nobody can go past the max
-    }
-    net += d; res.push([la, lb, d]);
-    if (Math.abs(net) >= t.max) break;
-  }
-  return res;
-}
 const fmtWhen = ms => new Date(ms).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 const sbOf = () => room.sb || {};
 const sbKey = n => escKey(n);
 const sbReveal = () => sbOf().reveal || 0;
 const sbRevealed = () => sbReveal() && Date.now() >= sbReveal();
-function sbLock(a, b, t) { // returns a patch that creates the match and clears both queue entries
-  const id = 'm' + Date.now() + '_' + rndInt(1e4);
-  return { [`sb/m/${id}`]: { a: a.name, b: b.name, max: t.max, res: sbSimulate(t), at: Date.now() },
-           [`sb/q/${sbKey(a.name)}`]: null, [`sb/q/${sbKey(b.name)}`]: null };
+const sbLetter = r => DREIDEL[3 - r];
+function sbPlay(ps) { // the whole Shabbos game, decided at lock-in
+  const n = ps.length, max = ps.map(p => p.max), nets = Array(n).fill(0);
+  const med = max.slice().sort((a, b) => a - b)[n >> 1], top = Math.max(1, Math.round(0.09 * med / Math.sqrt(n - 1)));
+  const N = 30 + rndInt(31), spins = [];
+  for (let s = 0; s < N; s++) {
+    const act = []; for (let i = 0; i < n; i++) if (nets[i] > -max[i]) act.push(i);
+    if (act.length < 2) break;
+    let L = null, w = -1;
+    for (let t = 0; t < 30 && w < 0; t++) { // tie for highest → everyone re-spins
+      L = Array(n).fill(-1); act.forEach(i => { L[i] = rndInt(4); });
+      const hi = Math.max(...L), tops = act.filter(i => L[i] === hi);
+      if (tops.length === 1) w = tops[0];
+    }
+    if (w < 0) continue;
+    const amt = 1 + rndInt(top); let pot = 0; // each loser pays this spin's amount (never past their max); winner takes the pot
+    act.forEach(i => { if (i !== w) { const p = Math.min(amt, max[i] + nets[i]); nets[i] -= p; pot += p; } });
+    nets[w] += pot; spins.push([w, pot].concat(L));
+  }
+  return { names: ps.map(p => p.name), nets, spins };
 }
 let sbBusy = false;
-function sbHost() { // host: auto-pair the open "anyone" entries, and book finished matches into the balances
+function sbHost() { // host books the finished game into everyone's money once results open
   if (!amHost || sbBusy || !room) return;
-  const sb = sbOf(), P = {};
-  // 1) pairing — same terms first, then closest
-  const open = Object.values(sb.q || {}).filter(e => e && e.name && !e.to && !e.link && room.roster && room.roster[sbKey(e.name)]).sort((x, y) => (x.at || 0) - (y.at || 0));
-  const used = new Set();
-  const dist = (x, y) => Math.abs(x.max - y.max) / Math.max(x.max, y.max);
-  open.forEach(a => {
-    if (used.has(a.name)) return; let best = null, bd = 1e9;
-    open.forEach(b => { if (b.name === a.name || used.has(b.name)) return; const d = dist(a, b); if (d < bd) { bd = d; best = b; } });
-    if (best) { used.add(a.name); used.add(best.name); Object.assign(P, sbLock(a, best, sbTerms(a, best))); }
-  });
-  // 2) book results once revealed (host writes all money)
-  if (sbRevealed()) {
-    const nets = {};
-    Object.entries(sb.m || {}).forEach(([id, m]) => {
-      if (!m || m.applied) return; const tot = toArr(m.res).reduce((s, r) => s + (toArr(r)[2] || 0), 0);
-      nets[m.a] = (nets[m.a] === undefined ? netOf(m.a) : nets[m.a]) + tot;
-      nets[m.b] = (nets[m.b] === undefined ? netOf(m.b) : nets[m.b]) - tot;
-      P[`sb/m/${id}/applied`] = true;
-    });
-    Object.keys(nets).forEach(n => { P[`roster/${escKey(n)}/net`] = nets[n]; });
-  }
-  if (!Object.keys(P).length) return;
+  const sb = sbOf(); if (!(sbRevealed() && sb.res && !sb.applied)) return;
+  const names = toArr(sb.res.names), nets = toArr(sb.res.nets), P = { 'sb/applied': true };
+  names.forEach((n, i) => { if (room.roster && room.roster[sbKey(n)]) P[`roster/${sbKey(n)}/net`] = netOf(n) + (nets[i] || 0); });
   sbBusy = true; upd(P).finally(() => { sbBusy = false; });
 }
-function sbTermsFromForm() { return { max: Math.max(1, Math.min(100000, parseInt($('sb-max').value) || 50)) }; }
 function sbSetReveal() {
   if (!amHost) return; const v = $('sb-when').value; const ms = v ? new Date(v).getTime() : 0;
   if (!ms || ms < Date.now()) return toast('Pick a time in the future.');
-  upd({ 'sb/reveal': ms }); toast('Results reveal ' + fmtWhen(ms));
+  upd({ 'sb/reveal': ms }); toast('Results open ' + fmtWhen(ms));
 }
 function sbJoin() {
-  if (!sbReveal()) return toast(amHost ? 'Set the reveal time first.' : 'Waiting for the host to set the reveal time.');
-  if (sbRevealed()) return toast('That Shabbos is over — host sets a new reveal time first.');
-  const who = amHost && $('sb-as').value ? $('sb-as').value : me;
-  const vs = $('sb-vs').value, t = sbTermsFromForm();
   const sb = sbOf();
-  if ((sb.q || {})[sbKey(who)]) return toast(who === me ? 'You are already waiting for a match.' : who + ' is already waiting.');
-  if (vs === '__link') { // link invite: the friend opens it, types a name, taps Accept
-    upd({ [`sb/q/${sbKey(who)}`]: Object.assign({ name: who, link: true, friend: ($('sb-friend').value || '').trim().slice(0, 15), at: Date.now() }, t) }).then(() => shareSb(sbKey(who)));
-    return;
-  }
-  if (vs) { // direct invite — locked when they accept
-    upd({ [`sb/q/${sbKey(who)}`]: Object.assign({ name: who, to: vs, at: Date.now() }, t) });
-    toast(`Invite sent to ${vs}`);
-  } else upd({ [`sb/q/${sbKey(who)}`]: Object.assign({ name: who, at: Date.now() }, t) });
+  if (!sbReveal()) return toast(amHost ? 'Set when results open first.' : 'The host has not opened the table yet.');
+  if (sb.lock) return toast('The table is locked.');
+  const who = amHost && $('sb-as').value ? $('sb-as').value : me;
+  const max = Math.max(1, Math.min(100000, parseInt($('sb-max').value) || 50));
+  upd({ [`sb/p/${sbKey(who)}`]: { name: who, max, at: Date.now() } }); toast(who === me ? "You're in 🌙" : `${who} is in 🌙`);
 }
-const sbUrl = k => joinUrl() + '&sb=' + encodeURIComponent(k);
-function shareSb(k) {
-  const e = (sbOf().q || {})[k], url = sbUrl(k); if (!e) return;
-  const text = `Hey ${e.friend || 'there'}! 🕎 ${e.name} is challenging you to Shabbos Dreidel 🌙\n\nIt spins by itself all Shabbos — nobody touches a phone. Just pick the most you'd be willing to spend. After Shabbos, turn your phone on and see how much you made! 💰\n\nTap to join:`;
+const sbUrl = name => joinUrl() + '&sb=1' + (name ? '&n=' + encodeURIComponent(name) : '');
+function sbInvite() {
+  if (!amHost) return; if (!sbReveal()) return toast('Set when results open first.');
+  const name = ($('sb-friend').value || '').trim().replace(/\s+/g, ' ').slice(0, 15), url = sbUrl(name);
+  const text = `Hey${name ? ' ' + name : ''}! 🕎 ${room.host} is challenging you to Shabbos Dreidel 🌙\n\nEveryone who joins spins against each other — it runs by itself all Shabbos. Just pick the most you'd be willing to spend. After Shabbos, turn your phone on and see how much you made! 💰\n\nTap to join:`;
   if (navigator.share) navigator.share({ text, url }).catch(() => {});
-  else (navigator.clipboard ? navigator.clipboard.writeText(text + ' ' + url) : Promise.reject()).then(() => toast('Invite copied — paste it into a message'), () => toast(url));
+  else (navigator.clipboard ? navigator.clipboard.writeText(text + ' ' + url) : Promise.reject()).then(() => toast('Invite copied — paste it into WhatsApp'), () => toast(url));
+  $('sb-friend').value = '';
 }
-function sbAccept(b) {
-  const from = sbOf().q && sbOf().q[b.dataset.k]; if (!from) return;
-  const acceptor = (amHost && b.dataset.as) ? b.dataset.as : me; if (acceptor === from.name) return;
-  upd(sbLock(from, { name: acceptor }, from));
-  toast('Locked in! Results are revealed ' + fmtWhen(sbReveal()));
+const sbArm = { lock: 0, nw: 0 };
+function sbLockTable() {
+  if (!amHost) return; const ps = Object.values(sbOf().p || {}).filter(p => p && p.name && p.max);
+  if (ps.length < 2) return toast('Need at least 2 players.');
+  if (Date.now() - sbArm.lock > 4000) { sbArm.lock = Date.now(); renderSB(); return toast('Tap again to lock it in — no changes after this.'); }
+  sbArm.lock = 0; upd({ 'sb/lock': Date.now(), 'sb/res': sbPlay(ps) }); toast('Locked! Results open ' + fmtWhen(sbReveal()));
 }
-function sbCancel(b) { upd({ [`sb/q/${b.dataset.k}`]: null }); }
-function sbCancelMatch(b) { if (amHost) upd({ [`sb/m/${b.dataset.k}`]: null }); }
+function sbLeave(b) { const k = b.dataset.k, p = (sbOf().p || {})[k]; if (!p || sbOf().lock) return; if (amHost || p.name === me) upd({ [`sb/p/${k}`]: null }); }
+function sbNew() { if (!amHost) return; if (Date.now() - sbArm.nw > 4000) { sbArm.nw = Date.now(); renderSB(); return toast('Tap again to clear this game and start fresh.'); } sbArm.nw = 0; upd({ sb: null }); }
 let sbSig = '';
-$('sb-vs').addEventListener('change', () => { $('sb-friend-box').style.display = $('sb-vs').value === '__link' ? '' : 'none'; });
 function renderSB() {
-  const sb = sbOf(), rv = sbReveal(), on = new Set(onlineNames());
-  // reveal line
+  const sb = sbOf(), rv = sbReveal(), locked = !!sb.lock, shown = sbRevealed();
+  const players = Object.values(sb.p || {}).filter(p => p && p.name).sort((a, b) => (a.at || 0) - (b.at || 0));
   if (amHost) {
     if ($('sb-reveal').dataset.rv !== rv + '|h') {
       $('sb-reveal').dataset.rv = rv + '|h';
       const def = new Date(); def.setDate(def.getDate() + ((6 - def.getDay() + 7) % 7 || 7)); def.setHours(18, 0, 0, 0);
       const pad = n => String(n).padStart(2, '0'), loc = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-      $('sb-reveal').innerHTML = `<label>Reveal results at (after Shabbos)</label><div class="add-row"><input type="datetime-local" id="sb-when" value="${loc(rv ? new Date(rv) : def)}" style="flex:1;padding:10px;border-radius:8px;background:rgba(255,255,255,0.07);color:inherit;border:1px solid rgba(201,168,76,0.3);font-size:1rem"><button class="btn-add" data-act="sbwhen">Set</button></div>${rv ? `<div class="info-note" style="margin-top:4px">✅ Reveal set: ${fmtWhen(rv)}</div>` : '<div class="info-note" style="margin-top:4px">Set this first — nobody can join until you do.</div>'}`;
+      $('sb-reveal').innerHTML = `<label>Results open at (after Shabbos)</label><div class="add-row"><input type="datetime-local" id="sb-when" value="${loc(rv ? new Date(rv) : def)}" style="flex:1;min-width:0;padding:10px;border-radius:8px;background:rgba(255,255,255,0.07);color:inherit;border:1px solid rgba(201,168,76,0.3);font-size:1rem"><button class="btn-add" data-act="sbwhen">Set</button></div>${rv ? `<div class="info-note" style="margin-top:4px">✅ ${fmtWhen(rv)}</div>` : '<div class="info-note" style="margin-top:4px">Set this to open the table.</div>'}`;
     }
-  } else { $('sb-reveal').dataset.rv = ''; $('sb-reveal').innerHTML = rv ? `<div class="info-note">🔒 Results reveal <b>${fmtWhen(rv)}</b></div>` : '<div class="info-note">⏳ Waiting for the host to set the reveal time.</div>'; }
-  // selects (rebuild only when the name list changes, so a open picker isn't reset)
+  } else { $('sb-reveal').dataset.rv = ''; $('sb-reveal').innerHTML = rv ? `<div class="info-note">🔒 Results open <b>${fmtWhen(rv)}</b></div>` : '<div class="info-note">⏳ Waiting for the host to open the table.</div>'; }
   const names = rosterArr().map(p => p.name), sig = names.join('|') + '|' + amHost;
-  if (sig !== sbSig) {
-    sbSig = sig; const keep = [$('sb-vs').value, $('sb-as').value];
-    $('sb-vs').innerHTML = '<option value="">Anyone in the room (auto-pair me)</option><option value="__link">✉️ A friend who isn\'t here — send them a link</option>' + names.map(n => `<option>${esc(n)}</option>`).join('');
-    $('sb-as').innerHTML = names.map(n => `<option${n === me ? ' selected' : ''}>${esc(n)}</option>`).join('');
-    if (keep[0] && names.includes(keep[0])) $('sb-vs').value = keep[0]; if (keep[1] && names.includes(keep[1])) $('sb-as').value = keep[1];
-  }
+  if (sig !== sbSig) { sbSig = sig; const keep = $('sb-as').value; $('sb-as').innerHTML = names.map(n => `<option${n === me ? ' selected' : ''}>${esc(n)}</option>`).join(''); if (keep && names.includes(keep)) $('sb-as').value = keep; }
   $('sb-who').style.display = amHost ? '' : 'none';
-  $('sb-go').disabled = !rv || sbRevealed();
-  // my waiting entries & invitations
-  const q = Object.entries(sb.q || {}).filter(([, e]) => e && e.name);
-  const mine = n => n === me || (amHost && room.roster[sbKey(n)] && room.roster[sbKey(n)].guest);
-  let st = '';
-  q.forEach(([k, e]) => {
-    const terms = `most to spend: $${e.max}`;
-    if (e.to && (e.to === me || (amHost && (room.roster[sbKey(e.to)] || {}).guest))) {
-      st += `<div class="res-row win"><span class="res-name" style="flex:1"><b>${esc(e.name)}</b> challenges ${e.to === me ? 'you' : esc(e.to)}<br><small>${terms}</small></span><button class="btn-add" data-act="sbaccept" data-k="${esc(k)}" data-as="${esc(e.to)}">Accept</button><button class="btn-icon" data-act="sbcancel" data-k="${esc(k)}">✕</button></div>`;
-    } else if (mine(e.name)) {
-      st += `<div class="res-row"><span class="res-name" style="flex:1">⏳ ${esc(e.name)}: ${e.link ? 'waiting for your friend to open the link' : e.to ? 'waiting for ' + esc(e.to) : 'waiting for a match'}<br><small>${terms}</small></span>${e.link ? `<button class="btn-add" data-act="sbresend" data-k="${esc(k)}">📨</button>` : ''}<button class="btn-icon" data-act="sbcancel" data-k="${esc(k)}">✕</button></div>`;
-    } else if (!e.to) st += `<div class="res-row dim"><span class="res-name" style="flex:1">⏳ ${esc(e.name)} is waiting for a match</span></div>`;
-  });
-  $('sb-status').innerHTML = st;
-  // matches
-  const ms = Object.entries(sb.m || {}).filter(([, m]) => m && m.a).sort((x, y) => (y[1].at || 0) - (x[1].at || 0));
-  $('sb-list').innerHTML = ms.map(([id, m]) => {
-    const terms = `most to spend: $${m.max}`;
-    if (!sbRevealed()) return `<div class="res-row"><span class="res-name" style="flex:1">🔒 <b>${esc(m.a)}</b> vs <b>${esc(m.b)}</b><br><small>${terms} · reveals ${fmtWhen(rv)}</small></span>${amHost ? `<button class="btn-icon" data-act="sbdel" data-k="${esc(id)}">✕</button>` : ''}</div>`;
-    const rs = toArr(m.res).map(toArr), tot = rs.reduce((s, r) => s + r[2], 0);
-    const w = tot > 0 ? m.a : tot < 0 ? m.b : null;
-    const spinsHtml = rs.map((r, i) => `<span style="display:inline-block;min-width:92px;font-size:.78rem;color:var(--silver)">${i + 1}. ${DREIDEL[r[0]].heb}–${DREIDEL[r[1]].heb} <b class="${r[2] > 0 ? 'pos' : r[2] < 0 ? 'neg' : 'zero'}">${r[2] ? signed(r[2]) : 'tie'}</b></span>`).join('');
-    return `<div class="res-row ${w ? 'win' : 'tied'}" style="flex-wrap:wrap"><span class="res-name" style="flex:1">${w ? '🏆 <b>' + esc(w) + '</b> wins $' + Math.abs(tot) : '🤝 Even'}<br><small>${esc(m.a)} vs ${esc(m.b)} · ${rs.length} spins${Math.abs(tot) >= m.max ? ' (max spend reached)' : ''}</small></span><span class="badge ${tot >= 0 ? 'pos' : 'neg'}">${esc(m.a)} ${signed(tot)}</span><details style="width:100%;margin-top:4px"><summary style="cursor:pointer;color:var(--gold);font-size:.85rem">See every spin</summary><div style="margin-top:6px;line-height:1.7"><small>${esc(m.a)}–${esc(m.b)} letters, then ${esc(m.a)}'s result</small><br>${spinsHtml}</div></details>${m.applied ? '<small style="width:100%;color:var(--silver)">✅ Added to everyone\'s money</small>' : '<small style="width:100%;color:var(--silver)">Added to money when the host opens the app.</small>'}</div>`;
-  }).join('');
+  $('sb-form').style.display = rv && !locked ? '' : 'none';
+  $('sb-invite').style.display = amHost && rv && !locked ? '' : 'none';
+  let h = '';
+  if (players.length) {
+    h += players.map(p => `<div class="res-row"><span class="res-name" style="flex:1">🕎 ${esc(p.name)}${p.name === me ? ' (you)' : ''}${amHost || p.name === me ? ` <small>· up to $${p.max}</small>` : ''}</span>${!locked && (amHost || p.name === me) ? `<button class="btn-icon" data-act="sbleave" data-k="${esc(sbKey(p.name))}">✕</button>` : ''}</div>`).join('');
+  } else if (rv) h += '<div class="info-note" style="text-align:center">Nobody in yet.</div>';
+  if (rv && !locked) h += amHost ? `<button class="btn-spin" id="sb-lock" data-act="sblock" style="margin-top:8px" ${players.length < 2 ? 'disabled' : ''}>${Date.now() - sbArm.lock < 4000 ? '👆 Tap again to lock' : `🔒 Lock it in (${players.length} in)`}</button>` : (players.length ? '<div class="info-note" style="text-align:center;margin-top:6px">Waiting for the host to lock the table…</div>' : '');
+  if (locked && !shown) h += `<div class="info-note" style="text-align:center;margin-top:8px">🔒 Locked in. Spinning all Shabbos… results open <b>${fmtWhen(rv)}</b></div>`;
+  if (locked && shown && sb.res) {
+    const names2 = toArr(sb.res.names), nets = toArr(sb.res.nets), spins = toArr(sb.res.spins).map(toArr);
+    const rank = names2.map((n, i) => ({ n, v: nets[i] || 0 })).sort((a, b) => b.v - a.v);
+    h += `<div style="margin-top:10px"><div class="info-note" style="margin-bottom:6px">${spins.length} spins · here's how it went</div>` + rank.map((r, i) => `<div class="res-row ${i === 0 && r.v > 0 ? 'win' : r.v < 0 ? 'lose' : ''}"><span class="res-name" style="flex:1">${i === 0 && r.v > 0 ? '🏆 ' : ''}${esc(r.n)}${r.n === me ? ' (you)' : ''}</span><span class="badge ${r.v >= 0 ? 'pos' : 'neg'}">${signed(r.v)}</span></div>`).join('') + '</div>';
+    h += `<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--gold);font-size:.9rem">See every spin</summary><div style="margin-top:6px;line-height:1.6;font-size:.8rem;color:var(--silver)">` + spins.map((sp, k) => `${k + 1}. 🏆 <b>${esc(names2[sp[0]])}</b> <b class="pos">+$${sp[1]}</b> · ${names2.map((nm, i) => sp[2 + i] >= 0 ? esc(nm) + ' ' + sbLetter(sp[2 + i]).heb : '').filter(Boolean).join(' · ')}`).join('<br>') + `</div></details>`;
+    h += sb.applied ? '<div class="info-note" style="margin-top:8px">✅ Added to everyone\'s money</div>' : '<div class="info-note" style="margin-top:8px">Added to everyone\'s money when the host opens the app.</div>';
+    if (amHost) h += `<button class="btn-secondary" id="sb-new" data-act="sbnew" style="margin-top:10px">${Date.now() - sbArm.nw < 4000 ? '👆 Tap again to confirm' : '🌙 Start a new Shabbos game'}</button>`;
+  }
+  $('sb-status').innerHTML = h;
   $('l-sb').style.display = '';
 }
 
@@ -1401,38 +1364,36 @@ async function showChallenge(c, name) {
 }
 let pendingChallenge = null, chTip = 0, byeUrl = '';
 function chipTip(v) { chTip = v; document.querySelectorAll('#ch-tipchips [data-act=chiptip]').forEach(b => { const on = Number(b.dataset.v) === v; b.style.background = on ? 'var(--gold)' : ''; b.style.color = on ? '#1a1a2e' : ''; }); }
-async function showSbInvite(c, k) {
+async function showSbInvite(c, hint) {
   showScreen('screen-challenge'); $('balbar').style.display = 'none';
   let r = null; try { const snap = await get(ref(db, `rooms2/${c}`)); r = snap.val(); } catch (e) {}
-  const e = r && r.sb && r.sb.q && r.sb.q[k];
-  if (!r || !r.phase || !e || !e.link) { $('ch-title').textContent = 'Invite not available'; $('ch-who').textContent = ''; $('ch-detail').textContent = 'It may already have been accepted, or cancelled. Ask for a new link.'; document.querySelector('[data-act=accept]').style.display = 'none'; return; }
+  if (!r || !r.phase || !r.sb || !r.sb.reveal || r.sb.lock) { $('ch-title').textContent = 'This table has closed'; $('ch-who').textContent = ''; $('ch-detail').textContent = 'Ask for a new link.'; document.querySelector('[data-act=accept]').style.display = 'none'; document.querySelector('[data-act=decline]').style.display = 'none'; return; }
   const row = (ic, t) => `<div style="display:flex;gap:10px;align-items:flex-start;text-align:left;margin:9px 0"><span style="font-size:1.5rem;line-height:1.2">${ic}</span><span style="font-size:1.02rem">${t}</span></div>`;
   $('ch-title').textContent = 'Want to play Dreidel this Shabbos? 🌙';
-  $('ch-who').textContent = `${e.name} is challenging you`;
-  $('ch-detail').innerHTML = row('💸', '<b>Pick the most you\'d be willing to spend.</b>') + row('📵', 'Put your phone down — it spins <b>all by itself</b> all Shabbos.') + row('🎉', 'After Shabbos, turn your phone on and see <b>how much you made</b>…') + `<div style="margin-top:10px;font-family:'Frank Ruhl Libre',serif;color:var(--gold-light);font-size:1.15rem">✨ Endless possibilities ✨</div>`;
-  if (e.friend) $('ch-name').value = e.friend;
-  $('ch-maxbox').style.display = ''; $('ch-tipbox').style.display = ''; chipTip(0);
+  $('ch-who').textContent = `${r.host} is challenging you`;
+  $('ch-detail').innerHTML = row('🕎', 'Everyone who joins spins against each other. <b>Highest letter wins.</b>') + row('📵', 'Phone down — it spins <b>all by itself</b> all Shabbos.') + row('🎉', 'After Shabbos, turn your phone on and see <b>how much you made</b>…') + `<div style="margin-top:10px;font-family:'Frank Ruhl Libre',serif;color:var(--gold-light);font-size:1.15rem">✨ Endless possibilities ✨</div>`;
+  if (hint) $('ch-name').value = hint.trim().slice(0, 15);
   document.querySelector('[data-act=accept]').textContent = "🕎 I'm in!"; document.querySelector('[data-act=accept]').style.marginTop = '14px';
   document.querySelector('[data-act=decline]').style.display = 'none';
-  $('ch-namebox').style.display = ''; pendingChallenge = { code: c, sbk: k, entry: e };
+  $('ch-maxbox').style.display = ''; $('ch-tipbox').style.display = ''; chipTip(0);
+  $('ch-namebox').style.display = ''; pendingChallenge = { code: c, sb: true, host: r.host };
 }
 async function acceptChallenge() {
   if (!pendingChallenge) return;
-  if (pendingChallenge.sbk) {
+  if (pendingChallenge.sb) {
     const name = $('ch-name').value.trim().replace(/\s+/g, ' ').slice(0, 15), pc = pendingChallenge, k = escKey(name);
     if (!name) return $('ch-err').textContent = 'Type your name first.';
     const snap = await get(ref(db, `rooms2/${pc.code}`)), r = snap.val();
-    const e = r && r.sb && r.sb.q && r.sb.q[pc.sbk];
-    if (!e) return $('ch-err').textContent = 'Sorry — this invite was already accepted or cancelled.';
-    if (e.name === name) return $('ch-err').textContent = "That's the name of the person who invited you — type your own.";
+    if (!r || !r.sb || !r.sb.reveal || r.sb.lock) return $('ch-err').textContent = 'Sorry — this table just closed.';
+    if (name === r.host) return $('ch-err').textContent = "That's the host's name — type your own.";
+    if (r.sb.p && r.sb.p[k]) return $('ch-err').textContent = `"${name}" is already at the table — pick another name.`;
     if (r.online && r.online[k]) return $('ch-err').textContent = `"${name}" is already here — pick another name.`;
-    const mx = Math.max(1, Math.min(100000, parseInt($('ch-max').value) || 20));
-    const P = sbLock(e, { name }, { max: Math.min(e.max, mx) });
+    const mx = Math.max(1, Math.min(100000, parseInt($('ch-max').value) || 20)), P = { [`sb/p/${k}`]: { name, max: mx, at: Date.now() } };
     if (!(r.roster && r.roster[k])) P[`roster/${k}`] = { name, net: 0 };
     if (chTip > 0) P[`tips/${Date.now()}_${k}_${rndInt(1e4)}`] = { from: name, amt: chTip, at: Date.now() };
     await update(ref(db, `rooms2/${pc.code}`), P);
     byeUrl = location.origin + location.pathname + '?room=' + pc.code + '&back=' + encodeURIComponent(name);
-    $('bye-detail').innerHTML = `${esc(name)}, you're in for up to <b>$${mx}</b>${chTip ? ` · and a $${chTip} tip for ${esc(e.name)} 🪙` : ''}.<br><small>Put your phone down — it spins all by itself.</small>`;
+    $('bye-detail').innerHTML = `${esc(name)}, you're in for up to <b>$${mx}</b>${chTip ? ` · and a $${chTip} tip for ${esc(pc.host)} 🪙` : ''}.<br><small>Put your phone down — it spins all by itself.</small>`;
     showScreen('screen-bye'); $('balbar').style.display = 'none';
     return;
   }
@@ -1455,7 +1416,7 @@ function rmGuest(name) {
 function resetMoney() {
   if (!amHost) return;
   twoTap('b-reset', "🧹 Reset everyone's money to $0", () => {
-    const P = { log: null, hb: null, tipTotal: null, tips: null, 'sb/q': null, 'sb/m': null }; Object.keys(room.roster || {}).forEach(k => { P[`roster/${k}/net`] = 0; }); upd(P); toast('All money reset to $0');
+    const P = { log: null, hb: null, tipTotal: null, tips: null, sb: null }; Object.keys(room.roster || {}).forEach(k => { P[`roster/${k}/net`] = 0; }); upd(P); toast('All money reset to $0');
   });
 }
 function deleteRoom() {
@@ -1518,7 +1479,7 @@ const acts = {
   mute: () => { muted = !muted; try { localStorage.setItem('dreidel_mute', muted ? '1' : '0'); } catch (e) {} $('bal-mute').textContent = muted ? '🔇' : '🔊'; if (!muted) sfx.blip(); },
   dvote: b => upd({ [`g/dv/${escKey((amHost && b.dataset.n) ? b.dataset.n : me)}`]: b.dataset.v === '1' }),
   chiptip: b => chipTip(Number(b.dataset.v)), byecopy: () => { (navigator.clipboard ? navigator.clipboard.writeText(byeUrl) : Promise.reject()).then(() => toast('Link copied!'), () => toast(byeUrl)); },
-  chipmax: b => { $('ch-max').value = b.dataset.v; }, tip: tipHouse, stopset: stopSet, stopclear: stopClear, cashset: cashSet, cashclear: cashClear, sbjoin: sbJoin, sbwhen: sbSetReveal, sbaccept: sbAccept, sbcancel: sbCancel, sbresend: b => shareSb(b.dataset.k), sbdel: sbCancelMatch,
+  chipmax: b => { $('ch-max').value = b.dataset.v; }, tip: tipHouse, stopset: stopSet, stopclear: stopClear, cashset: cashSet, cashclear: cashClear, sbjoin: sbJoin, sbwhen: sbSetReveal, sbinvite: sbInvite, sblock: sbLockTable, sbleave: sbLeave, sbnew: sbNew,
   closeov: () => { dismissedTs = (room.g && room.g.trig && room.g.trig.ts) || 0; render(); },
   dskip: () => amHost && upd(G({ dbl: null, dv: null, same: 0 })),
   dforce: () => amHost && dblDecide(true)
@@ -1543,7 +1504,7 @@ window.__dbg = () => ({ room, me, amHost });
   const back = (new URLSearchParams(location.search).get('back') || '').trim().slice(0, 15);
   if (q && back) { $('e-name').value = back; return joinRoom({ code: cleanCode(q), name: back }); }
   const sbk = new URLSearchParams(location.search).get('sb');
-  if (q && sbk && !(sess0 && sess0.code === cleanCode(q))) return showSbInvite(cleanCode(q), sbk);
+  if (q && sbk && !(sess0 && sess0.code === cleanCode(q))) return showSbInvite(cleanCode(q), new URLSearchParams(location.search).get('n') || '');
   if (q && chName && !(sess0 && sess0.code === cleanCode(q) && sess0.name === chName)) return showChallenge(cleanCode(q), chName);
   if (q && (vw === 'tv' || vw === 'pay')) return startTV(cleanCode(q), vw);
   if (q) $('e-code-join').value = cleanCode(q);
