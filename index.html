@@ -280,7 +280,13 @@
       <div class="bal-pot" id="bal-mute" data-act="mute" style="min-width:48px;font-size:1.4rem;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:8px 10px">🔊</div>
       <div class="bal-pot" id="bal-pot-box"><div class="bal-lbl" id="bal-pot-lbl">Pot</div><div class="bal-val gold" id="bal-pot">$0</div></div>
     </div>
-    <div class="bal-drawer" id="bal-drawer"></div>
+    <div class="bal-drawer" id="bal-drawer"><div id="bal-list"></div>
+      <div id="bal-cash" style="margin-top:12px;padding-top:10px;border-top:1px solid rgba(201,168,76,0.2)">
+        <div class="info-note" style="margin-bottom:6px;text-align:center">💰 Cash out — stop spinning when my money reaches</div>
+        <div class="add-row"><input type="number" id="cash-in" min="1" max="1000000" inputmode="numeric" placeholder="e.g. 50" style="flex:1"><button class="btn-add" data-act="cashset">Set</button><button class="btn-add" data-act="cashclear">Clear</button></div>
+        <div class="info-note" id="cash-st" style="margin-top:6px;text-align:center"></div>
+      </div>
+      <div id="bal-tip"></div></div>
   </div>
 
   <h1>🕎 Dreidel!</h1>
@@ -361,6 +367,23 @@
       <h3>🕎 Challenge a friend</h3>
       <div class="add-row"><input type="text" id="l-chname" maxlength="14" placeholder="Friend's name" autocomplete="off"><button class="btn-add" data-act="challenge">Send</button></div>
       <div class="info-note" style="margin-top:6px">They get a link with your challenge and the stake. One tap to accept — no code or name to type.</div>
+    </div>
+    <div class="panel" id="l-sb">
+      <h3>🌙 Shabbos Dreidel</h3>
+      <div class="info-note">One long game that runs by itself over Shabbos. Set your terms, get matched, and nobody touches a phone — the spins are locked in now and revealed after Shabbos.</div>
+      <div id="sb-reveal" style="margin-top:8px"></div>
+      <div id="sb-who" style="display:none"><label>Playing as</label><select id="sb-as" style="width:100%;padding:11px;border-radius:8px;background:rgba(255,255,255,0.07);color:inherit;border:1px solid rgba(201,168,76,0.3);font-size:1rem"></select></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <div><label>Number of spins</label><input type="number" id="sb-spins" min="1" max="200" value="20" inputmode="numeric"></div>
+        <div><label>Max loss $</label><input type="number" id="sb-max" min="1" max="100000" value="50" inputmode="numeric"></div>
+        <div><label>Each spin from $</label><input type="number" id="sb-lo" min="1" max="1000" value="1" inputmode="numeric"></div>
+        <div><label>Each spin up to $</label><input type="number" id="sb-hi" min="1" max="1000" value="5" inputmode="numeric"></div>
+      </div>
+      <label>Play against</label>
+      <select id="sb-vs" style="width:100%;padding:11px;border-radius:8px;background:rgba(255,255,255,0.07);color:inherit;border:1px solid rgba(201,168,76,0.3);font-size:1rem"></select>
+      <button class="btn-primary" id="sb-go" data-act="sbjoin" style="margin-top:10px">🌙 I'm in</button>
+      <div id="sb-status" style="margin-top:10px"></div>
+      <div id="sb-list" style="margin-top:10px"></div>
     </div>
     <div class="panel" id="l-add" style="display:none">
       <h3>Add a player (no phone needed)</h3>
@@ -622,10 +645,33 @@ function onRoom(r) {
     setTimeout(() => hostResolve(ts), Math.max(400, RESOLVE_MS - (Date.now() - (g.trig.at || Date.now()))));
   }
   if (amHost && g.dbl) dblDecide(false);
+  if (amHost) { applyTips(); sbHost(); }
   render();
 }
+// ── tip the house: a player taps a tip, the host books it (host writes all money) ──
+const tipSeen = new Set();
+function applyTips() {
+  const t = room.tips; if (!t) return;
+  const P = {}; let total = 0, hostNet = netOf(me); const nets = {}; const names = [];
+  Object.keys(t).forEach(id => {
+    if (tipSeen.has(id)) return; const x = t[id]; tipSeen.add(id); P[`tips/${id}`] = null;
+    const amt = Math.floor(Number(x && x.amt)); const from = x && x.from;
+    if (!amt || amt < 1 || amt > 1000 || !from || from === me || !(room.roster && room.roster[escKey(from)])) return;
+    nets[from] = (nets[from] === undefined ? netOf(from) : nets[from]) - amt; hostNet += amt; total += amt; names.push(`${from} $${amt}`);
+  });
+  if (!Object.keys(P).length) return;
+  Object.keys(nets).forEach(n => { P[`roster/${escKey(n)}/net`] = nets[n]; });
+  if (total) { P[`roster/${escKey(me)}/net`] = hostNet; P.tipTotal = (room.tipTotal || 0) + total; }
+  upd(P).then(() => { if (total) toast('🪙 Tip: ' + names.join(', ')); });
+}
+function tipHouse(b) {
+  if (amHost || !me) return;
+  const amt = Number(b.dataset.v); if (!(amt > 0)) return;
+  upd({ [`tips/${Date.now()}_${escKey(me)}_${Math.floor(Math.random() * 1e4)}`]: { from: me, amt, at: Date.now() } });
+  toast(`Tipped the house $${amt} 🪙 Thank you!`);
+}
 
-setInterval(() => { if (room && amHost && !tvMode) update(ref(db, `rooms2/${code}`), { hb: Date.now() }); if (room && !amHost && !tvMode) render(); }, 5000);
+setInterval(() => { if (room && amHost && !tvMode) sbHost(); if (room && amHost && !tvMode) update(ref(db, `rooms2/${code}`), { hb: Date.now() }); if (room && !amHost && !tvMode) render(); }, 5000);
 const hostAway = () => !onlineNames().includes(room.host) || (room.hb && Date.now() - room.hb > 25000);
 const claimHtml = () => hostAway() ? `<button class="btn-double" style="width:100%;margin-top:10px" data-act="takeover">👑 Host seems away — take over as host</button>` : `<button class="btn-secondary" style="margin-top:10px" data-act="takeover">👑 Claim host</button>`;
 let dismissedTs = 0;
@@ -658,10 +704,22 @@ function renderBal() {
   $('bal-pot').textContent = '$' + pot; $('bal-pot-lbl').textContent = lbl;
   const list = rosterArr().slice().sort((a, b) => (b.net || 0) - (a.net || 0));
   const on = new Set(onlineNames());
-  $('bal-drawer').innerHTML = '<h4>Everyone\'s money</h4>' + list.map((p, i) =>
+  $('bal-list').innerHTML = '<h4>Everyone\'s money</h4>' + list.map((p, i) =>
     `<div class="bal-item ${p.name === me ? 'me' : ''}" style="${on.has(p.name) ? '' : 'opacity:.5'}"><span class="rk">${i + 1}</span><span class="nm">${esc(p.name)}${p.name === room.host ? ' 👑' : ''}${on.has(p.name) ? '' : ' <small>(away)</small>'}</span><span class="am ${cls(p.net || 0)}">${signed(p.net || 0)}</span></div>`).join('');
+  $('bal-tip').innerHTML = amHost
+    ? (room.tipTotal ? `<div class="info-note" style="margin-top:8px;text-align:center">🪙 Tips received so far: <b>$${room.tipTotal}</b></div>` : '')
+    : `<div style="margin-top:10px;text-align:center"><div class="info-note" style="margin-bottom:6px">🪙 Tip the house (optional)</div><div style="display:flex;gap:6px;justify-content:center">${[1, 2, 5, 10].map(v => `<button class="btn-add" data-act="tip" data-v="${v}" style="padding:8px 14px">$${v}</button>`).join('')}</div></div>`;
+  const cg = cashGoal(me);
+  $('cash-st').innerHTML = cg ? (isCashed(me) ? `💰 <b>Cashed out</b> at ${money(cg)} — you're sitting out. Clear it or raise it to play again.` : `Goal: <b>${money(cg)}</b> · you're at ${money(netOf(me))}`) : 'No goal set.';
+  document.querySelector('#balbar .bal-lbl').textContent = isCashed(me) ? 'My money · 💰 cashed out' : 'My money';
+  if (isCashed(me) && cashNote !== cg) { cashNote = cg; toast(`💰 You hit ${money(cg)} — cashed out!`); say('You hit your cash out goal. Nice.', 0); } else if (!isCashed(me)) cashNote = 0;
   $('bal-drawer').style.display = drawerOpen ? 'block' : 'none';
 }
+let cashNote = 0;
+const cashGoal = n => Number(((room && room.roster && room.roster[escKey(n)]) || {}).cash) || 0;
+const isCashed = n => { const c = cashGoal(n); return c > 0 && netOf(n) >= c; };
+function cashSet() { const v = Math.floor(Number($('cash-in').value)); if (!(v > 0)) return toast('Type the amount you want to cash out at.'); upd({ [`roster/${escKey(me)}/cash`]: Math.min(v, 1000000) }); $('cash-in').value = ''; toast(`Cash-out goal set: ${money(v)}`); }
+function cashClear() { upd({ [`roster/${escKey(me)}/cash`]: null }); toast('Cash-out goal cleared'); }
 
 // ═══════════════ QR ═══════════════
 function qrSvg(text) {
@@ -773,8 +831,148 @@ function renderLobby() {
     ? `💰 <b>Jackpot</b> · $${s.stake} a spin<br><small>Pot keeps growing. Only a lone Gimmel takes it.</small>`
     : `🕎 <b>Classic</b> · $${s.stake} a spin <br><small>Highest letter wins the pot. Ties re-spin.</small>`;
   $('l-takeover').innerHTML = amHost ? '' : (hostAway() ? `<button class="btn-double" style="width:100%" data-act="takeover">👑 Host seems away — take over as host</button>` : `<button class="btn-secondary" data-act="takeover">👑 Claim host</button>`);
+  renderSB();
   $('l-start').disabled = on.size < 2;
   $('l-start').textContent = on.size < 2 ? 'Waiting for another player…' : (room.g && room.g.round ? 'Start new game' : 'Start game');
+}
+
+
+// ═══════════════ SHABBOS DREIDEL (locked in now, revealed later) ═══════════════
+// room.sb = { reveal:ms, q:{key:{name,spins,max,lo,hi,to?}}, m:{id:{a,b,spins,max,lo,hi,res:[[la,lb,d],..],applied}} }
+const SB_MAX_SPINS = 200;
+function rndInt(n) { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; }
+function sbTerms(a, b) { // when two people's terms differ, play the tighter ones
+  let lo = Math.max(a.lo, b.lo), hi = Math.min(a.hi, b.hi);
+  if (lo > hi) lo = hi = Math.max(1, Math.round((lo + hi) / 2));
+  return { spins: Math.min(a.spins, b.spins), max: Math.min(a.max, b.max), lo, hi };
+}
+function sbSimulate(t) { // one long game; d is from A's side
+  const res = []; let net = 0;
+  for (let i = 0; i < t.spins; i++) {
+    const la = rndInt(4), lb = rndInt(4); let d = 0;
+    if (la !== lb) {
+      const amt = t.lo + rndInt(t.hi - t.lo + 1);
+      d = la > lb ? amt : -amt;
+      if (net + d <= -t.max) d = -t.max - net; else if (net + d >= t.max) d = t.max - net; // neither side can lose more than max
+    }
+    net += d; res.push([la, lb, d]);
+    if (Math.abs(net) >= t.max) break;
+  }
+  return res;
+}
+const sbOf = () => room.sb || {};
+const sbKey = n => escKey(n);
+const sbReveal = () => sbOf().reveal || 0;
+const sbRevealed = () => sbReveal() && Date.now() >= sbReveal();
+const fmtWhen = ms => new Date(ms).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+function sbLock(a, b, t) { // returns a patch that creates the match and clears both queue entries
+  const id = 'm' + Date.now() + '_' + rndInt(1e4);
+  return { [`sb/m/${id}`]: { a: a.name, b: b.name, spins: t.spins, max: t.max, lo: t.lo, hi: t.hi, res: sbSimulate(t), at: Date.now() },
+           [`sb/q/${sbKey(a.name)}`]: null, [`sb/q/${sbKey(b.name)}`]: null };
+}
+let sbBusy = false;
+function sbHost() { // host: auto-pair the open "anyone" entries, and book finished matches into the balances
+  if (!amHost || sbBusy || !room) return;
+  const sb = sbOf(), P = {};
+  // 1) pairing — same terms first, then closest
+  const open = Object.values(sb.q || {}).filter(e => e && e.name && !e.to && room.roster && room.roster[sbKey(e.name)]).sort((x, y) => (x.at || 0) - (y.at || 0));
+  const used = new Set();
+  const dist = (x, y) => Math.abs(x.spins - y.spins) / Math.max(x.spins, y.spins) + Math.abs(x.max - y.max) / Math.max(x.max, y.max) + (Math.abs(x.lo - y.lo) + Math.abs(x.hi - y.hi)) / Math.max(x.hi, y.hi);
+  open.forEach(a => {
+    if (used.has(a.name)) return; let best = null, bd = 1e9;
+    open.forEach(b => { if (b.name === a.name || used.has(b.name)) return; const d = dist(a, b); if (d < bd) { bd = d; best = b; } });
+    if (best) { used.add(a.name); used.add(best.name); Object.assign(P, sbLock(a, best, sbTerms(a, best))); }
+  });
+  // 2) book results once revealed (host writes all money)
+  if (sbRevealed()) {
+    const nets = {};
+    Object.entries(sb.m || {}).forEach(([id, m]) => {
+      if (!m || m.applied) return; const tot = toArr(m.res).reduce((s, r) => s + (toArr(r)[2] || 0), 0);
+      nets[m.a] = (nets[m.a] === undefined ? netOf(m.a) : nets[m.a]) + tot;
+      nets[m.b] = (nets[m.b] === undefined ? netOf(m.b) : nets[m.b]) - tot;
+      P[`sb/m/${id}/applied`] = true;
+    });
+    Object.keys(nets).forEach(n => { P[`roster/${escKey(n)}/net`] = nets[n]; });
+  }
+  if (!Object.keys(P).length) return;
+  sbBusy = true; upd(P).finally(() => { sbBusy = false; });
+}
+function sbTermsFromForm() {
+  const n = (id, d, lo, hi) => Math.max(lo, Math.min(hi, parseInt($(id).value) || d));
+  const t = { spins: n('sb-spins', 20, 1, SB_MAX_SPINS), max: n('sb-max', 50, 1, 100000), lo: n('sb-lo', 1, 1, 1000), hi: n('sb-hi', 5, 1, 1000) };
+  if (t.lo > t.hi) t.hi = t.lo; return t;
+}
+function sbSetReveal() {
+  if (!amHost) return; const v = $('sb-when').value; const ms = v ? new Date(v).getTime() : 0;
+  if (!ms || ms < Date.now()) return toast('Pick a time in the future.');
+  upd({ 'sb/reveal': ms }); toast('Results reveal ' + fmtWhen(ms));
+}
+function sbJoin() {
+  if (!sbReveal()) return toast(amHost ? 'Set the reveal time first.' : 'Waiting for the host to set the reveal time.');
+  if (sbRevealed()) return toast('That Shabbos is over — host sets a new reveal time first.');
+  const who = amHost && $('sb-as').value ? $('sb-as').value : me;
+  const vs = $('sb-vs').value, t = sbTermsFromForm();
+  const sb = sbOf();
+  if ((sb.q || {})[sbKey(who)]) return toast(who === me ? 'You are already waiting for a match.' : who + ' is already waiting.');
+  if (vs) { // direct invite — locked when they accept
+    upd({ [`sb/q/${sbKey(who)}`]: Object.assign({ name: who, to: vs, at: Date.now() }, t) });
+    toast(`Invite sent to ${vs}`);
+  } else upd({ [`sb/q/${sbKey(who)}`]: Object.assign({ name: who, at: Date.now() }, t) });
+}
+function sbAccept(b) {
+  const from = sbOf().q && sbOf().q[b.dataset.k]; if (!from) return;
+  const acceptor = (amHost && b.dataset.as) ? b.dataset.as : me; if (acceptor === from.name) return;
+  upd(sbLock(from, { name: acceptor }, from));
+  toast('Locked in! Results are revealed ' + fmtWhen(sbReveal()));
+}
+function sbCancel(b) { upd({ [`sb/q/${b.dataset.k}`]: null }); }
+function sbCancelMatch(b) { if (amHost) upd({ [`sb/m/${b.dataset.k}`]: null }); }
+let sbSig = '';
+function renderSB() {
+  const sb = sbOf(), rv = sbReveal(), on = new Set(onlineNames());
+  // reveal line
+  if (amHost) {
+    if ($('sb-reveal').dataset.rv !== rv + '|h') {
+      $('sb-reveal').dataset.rv = rv + '|h';
+      const def = new Date(); def.setDate(def.getDate() + ((6 - def.getDay() + 7) % 7 || 7)); def.setHours(18, 0, 0, 0);
+      const pad = n => String(n).padStart(2, '0'), loc = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      $('sb-reveal').innerHTML = `<label>Reveal results at (after Shabbos)</label><div class="add-row"><input type="datetime-local" id="sb-when" value="${loc(rv ? new Date(rv) : def)}" style="flex:1;padding:10px;border-radius:8px;background:rgba(255,255,255,0.07);color:inherit;border:1px solid rgba(201,168,76,0.3);font-size:1rem"><button class="btn-add" data-act="sbwhen">Set</button></div>${rv ? `<div class="info-note" style="margin-top:4px">✅ Reveal set: ${fmtWhen(rv)}</div>` : '<div class="info-note" style="margin-top:4px">Set this first — nobody can join until you do.</div>'}`;
+    }
+  } else { $('sb-reveal').dataset.rv = ''; $('sb-reveal').innerHTML = rv ? `<div class="info-note">🔒 Results reveal <b>${fmtWhen(rv)}</b></div>` : '<div class="info-note">⏳ Waiting for the host to set the reveal time.</div>'; }
+  // selects (rebuild only when the name list changes, so a open picker isn't reset)
+  const names = rosterArr().map(p => p.name), sig = names.join('|') + '|' + amHost;
+  if (sig !== sbSig) {
+    sbSig = sig; const keep = [$('sb-vs').value, $('sb-as').value];
+    $('sb-vs').innerHTML = '<option value="">Anyone (auto-pair me)</option>' + names.map(n => `<option>${esc(n)}</option>`).join('');
+    $('sb-as').innerHTML = names.map(n => `<option${n === me ? ' selected' : ''}>${esc(n)}</option>`).join('');
+    if (keep[0] && names.includes(keep[0])) $('sb-vs').value = keep[0]; if (keep[1] && names.includes(keep[1])) $('sb-as').value = keep[1];
+  }
+  $('sb-who').style.display = amHost ? '' : 'none';
+  $('sb-go').disabled = !rv || sbRevealed();
+  // my waiting entries & invitations
+  const q = Object.entries(sb.q || {}).filter(([, e]) => e && e.name);
+  const mine = n => n === me || (amHost && room.roster[sbKey(n)] && room.roster[sbKey(n)].guest);
+  let st = '';
+  q.forEach(([k, e]) => {
+    const terms = `${e.spins} spins · max loss $${e.max} · $${e.lo}–$${e.hi} a spin`;
+    if (e.to && (e.to === me || (amHost && (room.roster[sbKey(e.to)] || {}).guest))) {
+      st += `<div class="res-row win"><span class="res-name" style="flex:1"><b>${esc(e.name)}</b> challenges ${e.to === me ? 'you' : esc(e.to)}<br><small>${terms}</small></span><button class="btn-add" data-act="sbaccept" data-k="${esc(k)}" data-as="${esc(e.to)}">Accept</button><button class="btn-icon" data-act="sbcancel" data-k="${esc(k)}">✕</button></div>`;
+    } else if (mine(e.name)) {
+      st += `<div class="res-row"><span class="res-name" style="flex:1">⏳ ${esc(e.name)}: ${e.to ? 'waiting for ' + esc(e.to) : 'waiting for a match'}<br><small>${terms}</small></span><button class="btn-icon" data-act="sbcancel" data-k="${esc(k)}">✕</button></div>`;
+    } else if (!e.to) st += `<div class="res-row dim"><span class="res-name" style="flex:1">⏳ ${esc(e.name)} is waiting for a match</span></div>`;
+  });
+  $('sb-status').innerHTML = st;
+  // matches
+  const ms = Object.entries(sb.m || {}).filter(([, m]) => m && m.a).sort((x, y) => (y[1].at || 0) - (x[1].at || 0));
+  $('sb-list').innerHTML = ms.map(([id, m]) => {
+    const terms = `${m.spins} spins · max loss $${m.max} · $${m.lo}–$${m.hi}`;
+    if (!sbRevealed()) return `<div class="res-row"><span class="res-name" style="flex:1">🔒 <b>${esc(m.a)}</b> vs <b>${esc(m.b)}</b><br><small>${terms} · reveals ${fmtWhen(rv)}</small></span>${amHost ? `<button class="btn-icon" data-act="sbdel" data-k="${esc(id)}">✕</button>` : ''}</div>`;
+    const rs = toArr(m.res).map(toArr), tot = rs.reduce((s, r) => s + r[2], 0);
+    const w = tot > 0 ? m.a : tot < 0 ? m.b : null;
+    const spinsHtml = rs.map((r, i) => `<span style="display:inline-block;min-width:92px;font-size:.78rem;color:var(--silver)">${i + 1}. ${DREIDEL[r[0]].heb}–${DREIDEL[r[1]].heb} <b class="${r[2] > 0 ? 'pos' : r[2] < 0 ? 'neg' : 'zero'}">${r[2] ? signed(r[2]) : 'tie'}</b></span>`).join('');
+    return `<div class="res-row ${w ? 'win' : 'tied'}" style="flex-wrap:wrap"><span class="res-name" style="flex:1">${w ? '🏆 <b>' + esc(w) + '</b> wins $' + Math.abs(tot) : '🤝 Even'}<br><small>${esc(m.a)} vs ${esc(m.b)} · ${rs.length} of ${m.spins} spins${rs.length < m.spins ? ' (max loss hit)' : ''}</small></span><span class="badge ${tot >= 0 ? 'pos' : 'neg'}">${esc(m.a)} ${signed(tot)}</span><details style="width:100%;margin-top:4px"><summary style="cursor:pointer;color:var(--gold);font-size:.85rem">See every spin</summary><div style="margin-top:6px;line-height:1.7"><small>${esc(m.a)}–${esc(m.b)} letters, then ${esc(m.a)}'s result</small><br>${spinsHtml}</div></details>${m.applied ? '<small style="width:100%;color:var(--silver)">✅ Added to everyone\'s money</small>' : '<small style="width:100%;color:var(--silver)">Added to money when the host opens the app.</small>'}</div>`;
+  }).join('');
+  $('l-sb').style.display = '';
 }
 
 // ═══════════════ GAME RENDER ═══════════════
@@ -834,13 +1032,13 @@ function renderGame() {
   const op = $('g-optin');
   if (stage === 'optin') {
     const ans = g.ans || {}, amOn = on.includes(me);
-    const inCount = on.filter(n => ans[escKey(n)] === true).length;
+    const inCount = on.filter(n => ans[escKey(n)] === true && !isCashed(n)).length;
     const pend = on.filter(n => ans[escKey(n)] === undefined).length;
     op.style.display = '';
     op.innerHTML = `<h3>${wheel ? "Who's playing? Money moves between players each turn" : (jack ? 'This spin' : 'This round') + ' costs $' + s.stake + ' to play'}</h3>` +
       on.map(n => { const a = ans[escKey(n)], mine = n === me; return `<div class="optin-row ${a === true ? 'in' : a === false ? 'out' : ''}">
         <span class="optin-name">${esc(n)}${mine ? ' (you)' : ''}</span>
-        ${(mine || amHost) ? `<button class="optin-btn ${a === true ? 'on-in' : ''}" data-act="optin" data-v="1" data-n="${esc(n)}">${mine ? "✋ I'm in" : 'In'}</button><button class="optin-btn ${a === false ? 'on-out' : ''}" data-act="optin" data-v="0" data-n="${esc(n)}">Sit out</button>`
+        ${isCashed(n) ? `<span class="badge win">💰 cashed out</span>` : (mine || amHost) ? `<button class="optin-btn ${a === true ? 'on-in' : ''}" data-act="optin" data-v="1" data-n="${esc(n)}">${mine ? "✋ I'm in" : 'In'}</button><button class="optin-btn ${a === false ? 'on-out' : ''}" data-act="optin" data-v="0" data-n="${esc(n)}">Sit out</button>`
           : `<span class="badge ${a === true ? 'win' : 'neutral'}">${a === true ? 'IN' : a === false ? 'sitting out' : '…deciding'}</span>`}
         <span class="${cls(netOf(n))}" style="font-family:'Frank Ruhl Libre',serif;min-width:52px;text-align:right">${signed(netOf(n))}</span></div>`; }).join('') +
       `<div class="optin-pot">${wheel ? inCount + ' playing' : inCount + ' in → pot ' + (jack ? `adds <b>$${inCount * s.stake}</b>` : `<b>$${inCount * s.stake}</b>`)}${pend ? ` · ${pend} still deciding` : ''}</div>
@@ -1009,7 +1207,7 @@ function startGame() {
 function lockIn() {
   if (!amHost) return;
   const s = settings(), g = room.g || {}, ans = g.ans || {};
-  const ins = onlineNames().filter(n => ans[escKey(n)] === true);
+  const ins = onlineNames().filter(n => ans[escKey(n)] === true && !isCashed(n));
   if (ins.length < 2) return toast('Need at least 2 players in.');
   const P = G({ stage: s.mode === 'wheel' ? 'pick' : 'ready', ins, active: ins, last: null, trig: null, over: null, redo: false, sd: false, wheel: null, turn: null, size: null, rot: 0, turnNo: 0 });
   if (s.mode === 'wheel') { P['g/pot'] = 0; }
@@ -1196,7 +1394,7 @@ function rmGuest(name) {
 function resetMoney() {
   if (!amHost) return;
   twoTap('b-reset', "🧹 Reset everyone's money to $0", () => {
-    const P = { log: null, hb: null }; Object.keys(room.roster || {}).forEach(k => { P[`roster/${k}/net`] = 0; }); upd(P); toast('All money reset to $0');
+    const P = { log: null, hb: null, tipTotal: null, tips: null, 'sb/q': null, 'sb/m': null }; Object.keys(room.roster || {}).forEach(k => { P[`roster/${k}/net`] = 0; }); upd(P); toast('All money reset to $0');
   });
 }
 function deleteRoom() {
@@ -1221,6 +1419,7 @@ function setOptIn(v, who) {
   const g = room.g || {};
   if (g.stage !== 'optin') return;
   const n = (who && who !== me && amHost) ? who : me;
+  if (v && isCashed(n)) return toast(`${n} has cashed out — raise or clear the goal to play.`);
   upd({ [`g/ans/${escKey(n)}`]: v });
 }
 
@@ -1257,6 +1456,7 @@ const acts = {
   tvgo: () => { const c = cleanCode($('e-code-join').value); if (!c) return $('e-err').textContent = 'Enter the room code first.'; location.href = location.pathname + '?room=' + c + '&view=tv'; },
   mute: () => { muted = !muted; try { localStorage.setItem('dreidel_mute', muted ? '1' : '0'); } catch (e) {} $('bal-mute').textContent = muted ? '🔇' : '🔊'; if (!muted) sfx.blip(); },
   dvote: b => upd({ [`g/dv/${escKey((amHost && b.dataset.n) ? b.dataset.n : me)}`]: b.dataset.v === '1' }),
+  tip: tipHouse, cashset: cashSet, cashclear: cashClear, sbjoin: sbJoin, sbwhen: sbSetReveal, sbaccept: sbAccept, sbcancel: sbCancel, sbdel: sbCancelMatch,
   closeov: () => { dismissedTs = (room.g && room.g.trig && room.g.trig.ts) || 0; render(); },
   dskip: () => amHost && upd(G({ dbl: null, dv: null, same: 0 })),
   dforce: () => amHost && dblDecide(true)
