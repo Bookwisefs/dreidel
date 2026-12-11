@@ -284,7 +284,10 @@
       <div id="bal-cash" style="margin-top:12px;padding-top:10px;border-top:1px solid rgba(201,168,76,0.2)">
         <div class="info-note" style="margin-bottom:6px;text-align:center">💰 Cash out — stop spinning when my money reaches</div>
         <div class="add-row"><input type="number" id="cash-in" min="1" max="1000000" inputmode="numeric" placeholder="e.g. 50" style="flex:1"><button class="btn-add" data-act="cashset">Set</button><button class="btn-add" data-act="cashclear">Clear</button></div>
-        <div class="info-note" id="cash-st" style="margin-top:6px;text-align:center"></div>
+        <div class="info-note" style="margin:10px 0 6px;text-align:center">🛑 Stop-loss — stop spinning if I'm down</div>
+        <div class="add-row"><input type="number" id="stop-in" min="1" max="1000000" inputmode="numeric" placeholder="e.g. 30" style="flex:1"><button class="btn-add" data-act="stopset">Set</button><button class="btn-add" data-act="stopclear">Clear</button></div>
+        <div class="info-note" id="cash-st" style="margin-top:10px;text-align:center"></div>
+        <div class="info-note" id="stop-st" style="margin-top:4px;text-align:center"></div>
       </div>
       <div id="bal-tip"></div></div>
   </div>
@@ -296,19 +299,19 @@
   <div class="screen active" id="screen-entry">
     <div class="panel">
       <h3>Your name</h3>
-      <input type="text" id="e-name" maxlength="14" placeholder="Your name" autocomplete="off">
+      <input type="text" id="e-name" maxlength="15" placeholder="Your name" autocomplete="off">
     </div>
     <div class="panel">
       <h3>Host a game</h3>
       <label>Pick a room code (4–10 letters or numbers)</label>
-      <input type="text" id="e-code-new" class="big-code" maxlength="10" placeholder="e.g. CHANUKAH" autocomplete="off">
+      <input type="text" id="e-code-new" class="big-code" maxlength="15" placeholder="e.g. CHANUKAH" autocomplete="off">
       <button class="btn-primary" style="margin-top:12px" data-act="create">Create game</button>
     </div>
     <div class="divider">or</div>
     <div class="panel">
       <h3>Join a game</h3>
       <label>Room code</label>
-      <input type="text" id="e-code-join" class="big-code" maxlength="10" placeholder="CODE" autocomplete="off">
+      <input type="text" id="e-code-join" class="big-code" maxlength="15" placeholder="CODE" autocomplete="off">
       <button class="btn-spin" style="margin-top:12px" data-act="join">Join</button>
       <button class="btn-secondary" style="margin-top:8px" data-act="tvgo">📺 Just watching? Open the scoreboard</button>
     </div>
@@ -322,6 +325,7 @@
       <div class="ov-title" id="ch-title" style="margin:6px 0">You've been challenged!</div>
       <div class="ov-name" id="ch-who"></div>
       <div class="ov-detail" id="ch-detail" style="margin-top:6px"></div>
+      <div id="ch-namebox" style="display:none;margin-top:12px;text-align:left"><label>Your name</label><input type="text" id="ch-name" maxlength="15" placeholder="Type your name" autocomplete="off"></div>
       <button class="btn-primary" data-act="accept">✋ Accept the challenge</button>
       <button class="btn-secondary" style="margin-top:10px" data-act="decline">Not now</button>
       <div class="err" id="ch-err" style="margin-top:8px"></div>
@@ -365,17 +369,17 @@
 
     <div class="panel" id="l-challenge" style="display:none">
       <h3>🕎 Challenge a friend</h3>
-      <div class="add-row"><input type="text" id="l-chname" maxlength="14" placeholder="Friend's name" autocomplete="off"><button class="btn-add" data-act="challenge">Send</button></div>
+      <div class="add-row"><input type="text" id="l-chname" maxlength="15" placeholder="Friend's name" autocomplete="off"><button class="btn-add" data-act="challenge">Send</button></div>
       <div class="info-note" style="margin-top:6px">They get a link with your challenge and the stake. One tap to accept — no code or name to type.</div>
     </div>
     <div class="panel" id="l-sb">
       <h3>🌙 Shabbos Dreidel</h3>
-      <div class="info-note">One long game that runs by itself over Shabbos. Set your terms, get matched, and nobody touches a phone — the spins are locked in now and revealed after Shabbos.</div>
+      <div class="info-note">One long game that runs by itself over Shabbos. Set what you're ready to risk, get matched, and nobody touches a phone — results are revealed after Shabbos.</div>
       <div id="sb-reveal" style="margin-top:8px"></div>
       <div id="sb-who" style="display:none"><label>Playing as</label><select id="sb-as" style="width:100%;padding:11px;border-radius:8px;background:rgba(255,255,255,0.07);color:inherit;border:1px solid rgba(201,168,76,0.3);font-size:1rem"></select></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-        <div><label>Number of spins</label><input type="number" id="sb-spins" min="1" max="200" value="20" inputmode="numeric"></div>
-        <div><label>Max loss $</label><input type="number" id="sb-max" min="1" max="100000" value="50" inputmode="numeric"></div>
+        <div><label>Max spins I'm ready to roll</label><input type="number" id="sb-spins" min="1" max="200" value="20" inputmode="numeric"></div>
+        <div><label>Max I'm ready to spend $</label><input type="number" id="sb-max" min="1" max="100000" value="50" inputmode="numeric"></div>
         <div><label>Each spin from $</label><input type="number" id="sb-lo" min="1" max="1000" value="1" inputmode="numeric"></div>
         <div><label>Each spin up to $</label><input type="number" id="sb-hi" min="1" max="1000" value="5" inputmode="numeric"></div>
       </div>
@@ -387,7 +391,7 @@
     </div>
     <div class="panel" id="l-add" style="display:none">
       <h3>Add a player (no phone needed)</h3>
-      <div class="add-row"><input type="text" id="l-addname" maxlength="14" placeholder="Name" autocomplete="off"><button class="btn-add" data-act="addguest" data-src="l-addname">+ Add</button></div>
+      <div class="add-row"><input type="text" id="l-addname" maxlength="15" placeholder="Name" autocomplete="off"><button class="btn-add" data-act="addguest" data-src="l-addname">+ Add</button></div>
       <div class="info-note" style="margin-top:6px">You'll opt them in and out for them. They show on the scoreboard and payouts.</div>
     </div>
     <div class="panel">
@@ -418,7 +422,7 @@
     <div class="info-note" id="g-sitout" style="text-align:center"></div>
     <div class="results-card" id="g-results" style="display:none"></div>
     <div id="g-stakebox"></div>
-    <div class="add-row" id="g-addbox" style="display:none"><input type="text" id="g-addname" maxlength="14" placeholder="Add a player (no phone needed)" autocomplete="off"><button class="btn-add" data-act="addguest" data-src="g-addname">+ Add</button></div>
+    <div class="add-row" id="g-addbox" style="display:none"><input type="text" id="g-addname" maxlength="15" placeholder="Add a player (no phone needed)" autocomplete="off"><button class="btn-add" data-act="addguest" data-src="g-addname">+ Add</button></div>
     <div class="controls" id="g-controls"></div>
     <div id="g-takeover"></div>
     <div class="heb-legend" id="g-legend"></div>
@@ -568,7 +572,7 @@ function showScreen(id) {
   $(id).classList.add('active');
   $('balbar').style.display = id === 'screen-entry' ? 'none' : 'block';
 }
-function cleanName() { return $('e-name').value.trim().replace(/\s+/g, ' ').slice(0, 14); }
+function cleanName() { return $('e-name').value.trim().replace(/\s+/g, ' ').slice(0, 15); }
 function cleanCode(v) { return v.toUpperCase().replace(/[^A-Z0-9]/g, ''); }
 
 async function createRoom() {
@@ -711,14 +715,22 @@ function renderBal() {
     : `<div style="margin-top:10px;text-align:center"><div class="info-note" style="margin-bottom:6px">🪙 Tip the house (optional)</div><div style="display:flex;gap:6px;justify-content:center">${[1, 2, 5, 10].map(v => `<button class="btn-add" data-act="tip" data-v="${v}" style="padding:8px 14px">$${v}</button>`).join('')}</div></div>`;
   const cg = cashGoal(me);
   $('cash-st').innerHTML = cg ? (isCashed(me) ? `💰 <b>Cashed out</b> at ${money(cg)} — you're sitting out. Clear it or raise it to play again.` : `Goal: <b>${money(cg)}</b> · you're at ${money(netOf(me))}`) : 'No goal set.';
-  document.querySelector('#balbar .bal-lbl').textContent = isCashed(me) ? 'My money · 💰 cashed out' : 'My money';
+  const sg = stopGoal(me);
+  $('stop-st').innerHTML = sg ? (isStopped(me) ? `🛑 <b>Stop-loss hit</b> (down ${money(sg)}) — you're sitting out. Clear it or raise it to play again.` : `Stop at <b>−${money(sg)}</b> · you're at ${money(netOf(me))}`) : 'No stop-loss set.';
+  document.querySelector('#balbar .bal-lbl').textContent = isCashed(me) ? 'My money · 💰 cashed out' : isStopped(me) ? 'My money · 🛑 stopped' : 'My money';
+  if (isStopped(me) && stopNote !== sg) { stopNote = sg; toast(`🛑 Down ${money(sg)} — stop-loss hit, you're sitting out.`); say('Stop loss hit. You are sitting out.', 0); } else if (!isStopped(me)) stopNote = 0;
   if (isCashed(me) && cashNote !== cg) { cashNote = cg; toast(`💰 You hit ${money(cg)} — cashed out!`); say('You hit your cash out goal. Nice.', 0); } else if (!isCashed(me)) cashNote = 0;
   $('bal-drawer').style.display = drawerOpen ? 'block' : 'none';
 }
-let cashNote = 0;
+let cashNote = 0, stopNote = 0;
 const cashGoal = n => Number(((room && room.roster && room.roster[escKey(n)]) || {}).cash) || 0;
 const isCashed = n => { const c = cashGoal(n); return c > 0 && netOf(n) >= c; };
+const stopGoal = n => Number(((room && room.roster && room.roster[escKey(n)]) || {}).stop) || 0;
+const isStopped = n => { const c = stopGoal(n); return c > 0 && netOf(n) <= -c; };
+const isOut = n => isCashed(n) || isStopped(n);
 function cashSet() { const v = Math.floor(Number($('cash-in').value)); if (!(v > 0)) return toast('Type the amount you want to cash out at.'); upd({ [`roster/${escKey(me)}/cash`]: Math.min(v, 1000000) }); $('cash-in').value = ''; toast(`Cash-out goal set: ${money(v)}`); }
+function stopSet() { const v = Math.floor(Number($('stop-in').value)); if (!(v > 0)) return toast("Type how much you're willing to lose."); upd({ [`roster/${escKey(me)}/stop`]: Math.min(v, 1000000) }); $('stop-in').value = ''; toast(`Stop-loss set: down ${money(v)}`); }
+function stopClear() { upd({ [`roster/${escKey(me)}/stop`]: null }); toast('Stop-loss cleared'); }
 function cashClear() { upd({ [`roster/${escKey(me)}/cash`]: null }); toast('Cash-out goal cleared'); }
 
 // ═══════════════ QR ═══════════════
@@ -875,7 +887,7 @@ function sbHost() { // host: auto-pair the open "anyone" entries, and book finis
   if (!amHost || sbBusy || !room) return;
   const sb = sbOf(), P = {};
   // 1) pairing — same terms first, then closest
-  const open = Object.values(sb.q || {}).filter(e => e && e.name && !e.to && room.roster && room.roster[sbKey(e.name)]).sort((x, y) => (x.at || 0) - (y.at || 0));
+  const open = Object.values(sb.q || {}).filter(e => e && e.name && !e.to && !e.link && room.roster && room.roster[sbKey(e.name)]).sort((x, y) => (x.at || 0) - (y.at || 0));
   const used = new Set();
   const dist = (x, y) => Math.abs(x.spins - y.spins) / Math.max(x.spins, y.spins) + Math.abs(x.max - y.max) / Math.max(x.max, y.max) + (Math.abs(x.lo - y.lo) + Math.abs(x.hi - y.hi)) / Math.max(x.hi, y.hi);
   open.forEach(a => {
@@ -914,10 +926,21 @@ function sbJoin() {
   const vs = $('sb-vs').value, t = sbTermsFromForm();
   const sb = sbOf();
   if ((sb.q || {})[sbKey(who)]) return toast(who === me ? 'You are already waiting for a match.' : who + ' is already waiting.');
+  if (vs === '__link') { // link invite: the friend opens it, types a name, taps Accept
+    upd({ [`sb/q/${sbKey(who)}`]: Object.assign({ name: who, link: true, at: Date.now() }, t) }).then(() => shareSb(sbKey(who)));
+    return;
+  }
   if (vs) { // direct invite — locked when they accept
     upd({ [`sb/q/${sbKey(who)}`]: Object.assign({ name: who, to: vs, at: Date.now() }, t) });
     toast(`Invite sent to ${vs}`);
   } else upd({ [`sb/q/${sbKey(who)}`]: Object.assign({ name: who, at: Date.now() }, t) });
+}
+const sbUrl = k => joinUrl() + '&sb=' + encodeURIComponent(k);
+function shareSb(k) {
+  const e = (sbOf().q || {})[k], url = sbUrl(k); if (!e) return;
+  const text = `🌙 ${e.name} challenges you to Shabbos Dreidel! Up to ${e.spins} spins, $${e.lo}–$${e.hi} a spin, never more than $${e.max} spent. The dreidel spins itself all Shabbos — see how you did after! Tap to join:`;
+  if (navigator.share) navigator.share({ text, url }).catch(() => {});
+  else (navigator.clipboard ? navigator.clipboard.writeText(text + ' ' + url) : Promise.reject()).then(() => toast('Invite copied — paste it into a message'), () => toast(url));
 }
 function sbAccept(b) {
   const from = sbOf().q && sbOf().q[b.dataset.k]; if (!from) return;
@@ -943,7 +966,7 @@ function renderSB() {
   const names = rosterArr().map(p => p.name), sig = names.join('|') + '|' + amHost;
   if (sig !== sbSig) {
     sbSig = sig; const keep = [$('sb-vs').value, $('sb-as').value];
-    $('sb-vs').innerHTML = '<option value="">Anyone (auto-pair me)</option>' + names.map(n => `<option>${esc(n)}</option>`).join('');
+    $('sb-vs').innerHTML = '<option value="">Anyone in the room (auto-pair me)</option><option value="__link">✉️ A friend who isn\'t here — send them a link</option>' + names.map(n => `<option>${esc(n)}</option>`).join('');
     $('sb-as').innerHTML = names.map(n => `<option${n === me ? ' selected' : ''}>${esc(n)}</option>`).join('');
     if (keep[0] && names.includes(keep[0])) $('sb-vs').value = keep[0]; if (keep[1] && names.includes(keep[1])) $('sb-as').value = keep[1];
   }
@@ -954,23 +977,23 @@ function renderSB() {
   const mine = n => n === me || (amHost && room.roster[sbKey(n)] && room.roster[sbKey(n)].guest);
   let st = '';
   q.forEach(([k, e]) => {
-    const terms = `${e.spins} spins · max loss $${e.max} · $${e.lo}–$${e.hi} a spin`;
+    const terms = `up to ${e.spins} spins · max spend $${e.max} · $${e.lo}–$${e.hi} a spin`;
     if (e.to && (e.to === me || (amHost && (room.roster[sbKey(e.to)] || {}).guest))) {
       st += `<div class="res-row win"><span class="res-name" style="flex:1"><b>${esc(e.name)}</b> challenges ${e.to === me ? 'you' : esc(e.to)}<br><small>${terms}</small></span><button class="btn-add" data-act="sbaccept" data-k="${esc(k)}" data-as="${esc(e.to)}">Accept</button><button class="btn-icon" data-act="sbcancel" data-k="${esc(k)}">✕</button></div>`;
     } else if (mine(e.name)) {
-      st += `<div class="res-row"><span class="res-name" style="flex:1">⏳ ${esc(e.name)}: ${e.to ? 'waiting for ' + esc(e.to) : 'waiting for a match'}<br><small>${terms}</small></span><button class="btn-icon" data-act="sbcancel" data-k="${esc(k)}">✕</button></div>`;
+      st += `<div class="res-row"><span class="res-name" style="flex:1">⏳ ${esc(e.name)}: ${e.link ? 'waiting for your friend to open the link' : e.to ? 'waiting for ' + esc(e.to) : 'waiting for a match'}<br><small>${terms}</small></span>${e.link ? `<button class="btn-add" data-act="sbresend" data-k="${esc(k)}">📨</button>` : ''}<button class="btn-icon" data-act="sbcancel" data-k="${esc(k)}">✕</button></div>`;
     } else if (!e.to) st += `<div class="res-row dim"><span class="res-name" style="flex:1">⏳ ${esc(e.name)} is waiting for a match</span></div>`;
   });
   $('sb-status').innerHTML = st;
   // matches
   const ms = Object.entries(sb.m || {}).filter(([, m]) => m && m.a).sort((x, y) => (y[1].at || 0) - (x[1].at || 0));
   $('sb-list').innerHTML = ms.map(([id, m]) => {
-    const terms = `${m.spins} spins · max loss $${m.max} · $${m.lo}–$${m.hi}`;
+    const terms = `up to ${m.spins} spins · max spend $${m.max} · $${m.lo}–$${m.hi}`;
     if (!sbRevealed()) return `<div class="res-row"><span class="res-name" style="flex:1">🔒 <b>${esc(m.a)}</b> vs <b>${esc(m.b)}</b><br><small>${terms} · reveals ${fmtWhen(rv)}</small></span>${amHost ? `<button class="btn-icon" data-act="sbdel" data-k="${esc(id)}">✕</button>` : ''}</div>`;
     const rs = toArr(m.res).map(toArr), tot = rs.reduce((s, r) => s + r[2], 0);
     const w = tot > 0 ? m.a : tot < 0 ? m.b : null;
     const spinsHtml = rs.map((r, i) => `<span style="display:inline-block;min-width:92px;font-size:.78rem;color:var(--silver)">${i + 1}. ${DREIDEL[r[0]].heb}–${DREIDEL[r[1]].heb} <b class="${r[2] > 0 ? 'pos' : r[2] < 0 ? 'neg' : 'zero'}">${r[2] ? signed(r[2]) : 'tie'}</b></span>`).join('');
-    return `<div class="res-row ${w ? 'win' : 'tied'}" style="flex-wrap:wrap"><span class="res-name" style="flex:1">${w ? '🏆 <b>' + esc(w) + '</b> wins $' + Math.abs(tot) : '🤝 Even'}<br><small>${esc(m.a)} vs ${esc(m.b)} · ${rs.length} of ${m.spins} spins${rs.length < m.spins ? ' (max loss hit)' : ''}</small></span><span class="badge ${tot >= 0 ? 'pos' : 'neg'}">${esc(m.a)} ${signed(tot)}</span><details style="width:100%;margin-top:4px"><summary style="cursor:pointer;color:var(--gold);font-size:.85rem">See every spin</summary><div style="margin-top:6px;line-height:1.7"><small>${esc(m.a)}–${esc(m.b)} letters, then ${esc(m.a)}'s result</small><br>${spinsHtml}</div></details>${m.applied ? '<small style="width:100%;color:var(--silver)">✅ Added to everyone\'s money</small>' : '<small style="width:100%;color:var(--silver)">Added to money when the host opens the app.</small>'}</div>`;
+    return `<div class="res-row ${w ? 'win' : 'tied'}" style="flex-wrap:wrap"><span class="res-name" style="flex:1">${w ? '🏆 <b>' + esc(w) + '</b> wins $' + Math.abs(tot) : '🤝 Even'}<br><small>${esc(m.a)} vs ${esc(m.b)} · ${rs.length} of ${m.spins} spins${rs.length < m.spins ? ' (max spend reached)' : ''}</small></span><span class="badge ${tot >= 0 ? 'pos' : 'neg'}">${esc(m.a)} ${signed(tot)}</span><details style="width:100%;margin-top:4px"><summary style="cursor:pointer;color:var(--gold);font-size:.85rem">See every spin</summary><div style="margin-top:6px;line-height:1.7"><small>${esc(m.a)}–${esc(m.b)} letters, then ${esc(m.a)}'s result</small><br>${spinsHtml}</div></details>${m.applied ? '<small style="width:100%;color:var(--silver)">✅ Added to everyone\'s money</small>' : '<small style="width:100%;color:var(--silver)">Added to money when the host opens the app.</small>'}</div>`;
   }).join('');
   $('l-sb').style.display = '';
 }
@@ -1032,13 +1055,13 @@ function renderGame() {
   const op = $('g-optin');
   if (stage === 'optin') {
     const ans = g.ans || {}, amOn = on.includes(me);
-    const inCount = on.filter(n => ans[escKey(n)] === true && !isCashed(n)).length;
+    const inCount = on.filter(n => ans[escKey(n)] === true && !isOut(n)).length;
     const pend = on.filter(n => ans[escKey(n)] === undefined).length;
     op.style.display = '';
     op.innerHTML = `<h3>${wheel ? "Who's playing? Money moves between players each turn" : (jack ? 'This spin' : 'This round') + ' costs $' + s.stake + ' to play'}</h3>` +
       on.map(n => { const a = ans[escKey(n)], mine = n === me; return `<div class="optin-row ${a === true ? 'in' : a === false ? 'out' : ''}">
         <span class="optin-name">${esc(n)}${mine ? ' (you)' : ''}</span>
-        ${isCashed(n) ? `<span class="badge win">💰 cashed out</span>` : (mine || amHost) ? `<button class="optin-btn ${a === true ? 'on-in' : ''}" data-act="optin" data-v="1" data-n="${esc(n)}">${mine ? "✋ I'm in" : 'In'}</button><button class="optin-btn ${a === false ? 'on-out' : ''}" data-act="optin" data-v="0" data-n="${esc(n)}">Sit out</button>`
+        ${isOut(n) ? `<span class="badge ${isCashed(n) ? 'win' : 'neutral'}">${isCashed(n) ? '💰 cashed out' : '🛑 stop-loss'}</span>` : (mine || amHost) ? `<button class="optin-btn ${a === true ? 'on-in' : ''}" data-act="optin" data-v="1" data-n="${esc(n)}">${mine ? "✋ I'm in" : 'In'}</button><button class="optin-btn ${a === false ? 'on-out' : ''}" data-act="optin" data-v="0" data-n="${esc(n)}">Sit out</button>`
           : `<span class="badge ${a === true ? 'win' : 'neutral'}">${a === true ? 'IN' : a === false ? 'sitting out' : '…deciding'}</span>`}
         <span class="${cls(netOf(n))}" style="font-family:'Frank Ruhl Libre',serif;min-width:52px;text-align:right">${signed(netOf(n))}</span></div>`; }).join('') +
       `<div class="optin-pot">${wheel ? inCount + ' playing' : inCount + ' in → pot ' + (jack ? `adds <b>$${inCount * s.stake}</b>` : `<b>$${inCount * s.stake}</b>`)}${pend ? ` · ${pend} still deciding` : ''}</div>
@@ -1207,7 +1230,7 @@ function startGame() {
 function lockIn() {
   if (!amHost) return;
   const s = settings(), g = room.g || {}, ans = g.ans || {};
-  const ins = onlineNames().filter(n => ans[escKey(n)] === true && !isCashed(n));
+  const ins = onlineNames().filter(n => ans[escKey(n)] === true && !isOut(n));
   if (ins.length < 2) return toast('Need at least 2 players in.');
   const P = G({ stage: s.mode === 'wheel' ? 'pick' : 'ready', ins, active: ins, last: null, trig: null, over: null, redo: false, sd: false, wheel: null, turn: null, size: null, rot: 0, turnNo: 0 });
   if (s.mode === 'wheel') { P['g/pot'] = 0; }
@@ -1355,7 +1378,7 @@ function shareChallenge(name) {
 }
 function sendChallenge() {
   if (!amHost) return;
-  const inp = $('l-chname'), name = inp.value.trim().replace(/\s+/g, ' ').slice(0, 14);
+  const inp = $('l-chname'), name = inp.value.trim().replace(/\s+/g, ' ').slice(0, 15);
   if (!name) return;
   const p = room.roster && room.roster[escKey(name)];
   if (p && (p.guest || onlineNames().includes(name))) return toast(`"${name}" is already in the game.`);
@@ -1373,13 +1396,38 @@ async function showChallenge(c, name) {
   pendingChallenge = { code: c, name };
 }
 let pendingChallenge = null;
-function acceptChallenge() {
+async function showSbInvite(c, k) {
+  showScreen('screen-challenge'); $('balbar').style.display = 'none';
+  let r = null; try { const snap = await get(ref(db, `rooms2/${c}`)); r = snap.val(); } catch (e) {}
+  const e = r && r.sb && r.sb.q && r.sb.q[k];
+  if (!r || !r.phase || !e || !e.link) { $('ch-title').textContent = 'Invite not available'; $('ch-who').textContent = ''; $('ch-detail').textContent = 'It may already have been accepted, or cancelled. Ask for a new link.'; document.querySelector('[data-act=accept]').style.display = 'none'; return; }
+  const row = (ic, t) => `<div style="display:flex;gap:10px;align-items:flex-start;text-align:left;margin:9px 0"><span style="font-size:1.5rem;line-height:1.2">${ic}</span><span style="font-size:1.02rem">${t}</span></div>`;
+  $('ch-title').textContent = `${e.name} dares you! 🌙`;
+  $('ch-who').textContent = 'Shabbos Dreidel';
+  $('ch-detail').innerHTML = row('✍️', '<b>Type your name, tap “I\'m in.”</b> That\'s all — one time.') + row('📵', 'Put your phone down. Your dreidel spins <b>all by itself</b> all Shabbos.') + row('🎉', 'After Shabbos, turn your phone on and see <b>how much you won</b>…') + `<div style="margin-top:10px;font-family:'Frank Ruhl Libre',serif;color:var(--gold-light);font-size:1.15rem">✨ Endless possibilities ✨</div><small style="display:block;margin-top:8px;color:var(--silver)">Up to ${e.spins} spins · $${e.lo}–$${e.hi} a spin · you'll never spend more than $${e.max}</small>`;
+  document.querySelector('[data-act=accept]').textContent = "🕎 I'm in!"; document.querySelector('[data-act=accept]').style.marginTop = '14px';
+  document.querySelector('[data-act=decline]').style.display = 'none';
+  $('ch-namebox').style.display = ''; pendingChallenge = { code: c, sbk: k, entry: e };
+}
+async function acceptChallenge() {
   if (!pendingChallenge) return;
+  if (pendingChallenge.sbk) {
+    const name = $('ch-name').value.trim().replace(/\s+/g, ' ').slice(0, 15), pc = pendingChallenge, k = escKey(name);
+    if (!name) return $('ch-err').textContent = 'Type your name first.';
+    const snap = await get(ref(db, `rooms2/${pc.code}`)), r = snap.val();
+    const e = r && r.sb && r.sb.q && r.sb.q[pc.sbk];
+    if (!e) return $('ch-err').textContent = 'Sorry — this invite was already accepted or cancelled.';
+    if (e.name === name) return $('ch-err').textContent = "That's the name of the person who invited you — type your own.";
+    if (r.online && r.online[k]) return $('ch-err').textContent = `"${name}" is already here — pick another name.`;
+    await joinRoom({ code: pc.code, name });
+    await upd(sbLock(e, { name }, e)); toast('Locked in! 🌙 See you after Shabbos');
+    return;
+  }
   joinRoom({ code: pendingChallenge.code, name: pendingChallenge.name });
 }
 function addGuest(src) {
   if (!amHost) return;
-  const inp = $(src), name = inp.value.trim().replace(/\s+/g, ' ').slice(0, 14);
+  const inp = $(src), name = inp.value.trim().replace(/\s+/g, ' ').slice(0, 15);
   if (!name) return;
   if (room.roster && room.roster[escKey(name)]) return toast(`"${name}" is already in the game.`);
   upd({ [`roster/${escKey(name)}`]: { name, net: 0, guest: true } }); inp.value = '';
@@ -1419,7 +1467,7 @@ function setOptIn(v, who) {
   const g = room.g || {};
   if (g.stage !== 'optin') return;
   const n = (who && who !== me && amHost) ? who : me;
-  if (v && isCashed(n)) return toast(`${n} has cashed out — raise or clear the goal to play.`);
+  if (v && isOut(n)) return toast(`${n} has hit a goal and is sitting out — raise or clear it to play.`);
   upd({ [`g/ans/${escKey(n)}`]: v });
 }
 
@@ -1456,7 +1504,7 @@ const acts = {
   tvgo: () => { const c = cleanCode($('e-code-join').value); if (!c) return $('e-err').textContent = 'Enter the room code first.'; location.href = location.pathname + '?room=' + c + '&view=tv'; },
   mute: () => { muted = !muted; try { localStorage.setItem('dreidel_mute', muted ? '1' : '0'); } catch (e) {} $('bal-mute').textContent = muted ? '🔇' : '🔊'; if (!muted) sfx.blip(); },
   dvote: b => upd({ [`g/dv/${escKey((amHost && b.dataset.n) ? b.dataset.n : me)}`]: b.dataset.v === '1' }),
-  tip: tipHouse, cashset: cashSet, cashclear: cashClear, sbjoin: sbJoin, sbwhen: sbSetReveal, sbaccept: sbAccept, sbcancel: sbCancel, sbdel: sbCancelMatch,
+  tip: tipHouse, stopset: stopSet, stopclear: stopClear, cashset: cashSet, cashclear: cashClear, sbjoin: sbJoin, sbwhen: sbSetReveal, sbaccept: sbAccept, sbcancel: sbCancel, sbresend: b => shareSb(b.dataset.k), sbdel: sbCancelMatch,
   closeov: () => { dismissedTs = (room.g && room.g.trig && room.g.trig.ts) || 0; render(); },
   dskip: () => amHost && upd(G({ dbl: null, dv: null, same: 0 })),
   dforce: () => amHost && dblDecide(true)
@@ -1476,8 +1524,10 @@ window.__dbg = () => ({ room, me, amHost });
 (function boot() {
   const q = new URLSearchParams(location.search).get('room');
   const vw = new URLSearchParams(location.search).get('view');
-  const chName = (new URLSearchParams(location.search).get('challenge') || '').trim().slice(0, 14);
+  const chName = (new URLSearchParams(location.search).get('challenge') || '').trim().slice(0, 15);
   let sess0 = null; try { sess0 = JSON.parse(sessionStorage.getItem('dreidel_sess') || 'null'); } catch (e) {}
+  const sbk = new URLSearchParams(location.search).get('sb');
+  if (q && sbk && !(sess0 && sess0.code === cleanCode(q))) return showSbInvite(cleanCode(q), sbk);
   if (q && chName && !(sess0 && sess0.code === cleanCode(q) && sess0.name === chName)) return showChallenge(cleanCode(q), chName);
   if (q && (vw === 'tv' || vw === 'pay')) return startTV(cleanCode(q), vw);
   if (q) $('e-code-join').value = cleanCode(q);
